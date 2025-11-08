@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teste Mapa OpenStreetMap</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <style>
+        body { margin: 0; padding: 0; }
+        #map { width: 100vw; height: 100vh; }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <script>
+        console.log('Script iniciado');
+        console.log('Leaflet disponível?', typeof L !== 'undefined');
+        
+        if (typeof L === 'undefined') {
+            document.getElementById('map').innerHTML = '<div style="padding: 20px; text-align: center;"><h1>Erro: Leaflet não carregou</h1></div>';
+        } else {
+            console.log('Inicializando mapa...');
+            const map = L.map('map').setView([-23.5505, -46.6333], 12);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+            console.log('Mapa inicializado com sucesso!');
+        }
+    </script>
+</body>
+</html>
+

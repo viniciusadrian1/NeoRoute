@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teste - Mapa OpenStreetMap</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { margin: 0; padding: 0; }
+        #testMap { width: 100vw; height: 100vh; }
+    </style>
+</head>
+<body>
+    <div id="testMap"></div>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        console.log('Teste iniciado');
+        console.log('Leaflet disponível?', typeof L !== 'undefined');
+        
+        if (typeof L !== 'undefined') {
+            console.log('Inicializando mapa de teste...');
+            const map = L.map('testMap').setView([-23.5505, -46.6333], 12);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+            console.log('✅ Mapa de teste criado com sucesso!');
+        } else {
+            console.error('❌ Leaflet não está disponível');
+            document.getElementById('testMap').innerHTML = '<div style="padding: 20px; text-align: center;"><h1>Erro: Leaflet não carregou</h1></div>';
+        }
+    </script>
+</body>
+</html>
+

@@ -1,0 +1,2815 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NeoRoute - GPS com Análise de Risco</title>
+    <!-- Updated to use DM Sans font and modern design tokens -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Tema: aplica preferência salva
+        (function () {
+            try {
+                const saved = localStorage.getItem('theme')
+                if (saved === 'dark') document.documentElement.classList.add('dark')
+                if (saved === 'light') document.documentElement.classList.remove('dark')
+            } catch {}
+        })();
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        'sans': ['DM Sans', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: {
+                            50: '#f0fdff',
+                            100: '#ccfbfe',
+                            200: '#9af4fc',
+                            300: '#5ae8f7',
+                            400: '#22d3ee',
+                            500: '#0891b2',
+                            600: '#0e7490',
+                            700: '#155e75',
+                            800: '#164e63',
+                            900: '#083344',
+                        },
+                        accent: {
+                            50: '#faf5ff',
+                            100: '#f3e8ff',
+                            200: '#e9d5ff',
+                            300: '#d8b4fe',
+                            400: '#c084fc',
+                            500: '#a855f7',
+                            600: '#8b5cf6',
+                            700: '#7c3aed',
+                            800: '#6d28d9',
+                            900: '#581c87',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+        body {
+            font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            position: relative;
+        }
+        /* Dark mode overrides */
+        .dark body { background-color: #0f172a; color: #e5e7eb; }
+        .dark .header { background: rgba(15, 23, 42, 0.9); border-bottom-color: #334155; }
+        .dark .sidebar { background: linear-gradient(135deg, #0b1220 0%, #0f172a 100%); border-right-color: #334155; }
+        .dark .panel-nav { border-color: #334155; }
+        .dark .panel-nav button.active { color: #22d3ee; border-bottom-color: #22d3ee; }
+        .dark .modern-card { background: linear-gradient(135deg, #0b1220 0%, #0f172a 100%); border-color: #334155; }
+        .dark .modern-card, .dark .modern-card *, .dark #alertsList, .dark #alertsList * { color: #e5e7eb !important; }
+        
+        /* Navigation buttons dark mode styles */
+        .dark .nav-button {
+            color: #94a3b8 !important;
+        }
+        .dark .nav-button:hover {
+            color: #22d3ee !important;
+            background-color: rgba(34, 211, 238, 0.1) !important;
+        }
+        .dark .route-option { background: linear-gradient(135deg, #0b1220 0%, #0f172a 100%); border-color: #334155; }
+        .dark .input-group input { background: #0b1220; border-color: #334155; color: #e5e7eb; }
+        .dark .suggestions-list { background: #0b1220; border-color: #334155; }
+        .dark .route-step { background: #0b1220; border-color: #334155; }
+        /* Instruções da rota em branco no modo escuro */
+        .dark .route-step, 
+        .dark .route-step p, 
+        .dark .route-step span, 
+        .dark .route-step .text-gray-800,
+        .dark .route-step .text-gray-700,
+        .dark .route-step .text-gray-600,
+        .dark .route-step .text-gray-500,
+        .dark #routeSteps .text-gray-800,
+        .dark #routeSteps .text-gray-700,
+        .dark #routeSteps .text-gray-600,
+        .dark #routeSteps .text-gray-500 {
+            color: #e5e7eb !important;
+        }
+        /* Rotas: título, minutos e quilometragem em branco no modo escuro */
+        .dark #routeOptions .route-option,
+        .dark #routeOptions .route-option *,
+        .dark #routeOptions .text-gray-800,
+        .dark #routeOptions .text-gray-700,
+        .dark #routeOptions .text-gray-600,
+        .dark #routeOptions .text-gray-500 {
+            color: #e5e7eb !important;
+        }
+        /* Badges específicos com texto preto (sempre) */
+        .badge-label { color: #0b0f19 !important; }
+        .badge-risk { color: #0b0f19 !important; }
+        .app-container { 
+            display: flex; 
+            height: 100vh; 
+            width: 100vw;
+            overflow: hidden;
+            position: relative;
+        }
+        .sidebar { 
+            width: 384px; 
+            flex-shrink: 0;
+            background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+            border-right: 1px solid #e2e8f0; 
+            padding-top: 80px; 
+            overflow-y: auto; 
+            overflow-x: hidden;
+            z-index: 100; 
+            transition: transform 0.3s ease-in-out, width 0.3s ease-in-out;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            position: relative;
+            margin: 0;
+            padding-left: 0;
+            padding-right: 0;
+        }
+        /* Garante que o conteúdo interno da sidebar não cause overflow */
+        .sidebar > .p-6 {
+            padding: 1.5rem;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        /* Botão de colapso posicionado corretamente */
+        #collapseSidebar {
+            position: absolute;
+            top: 50%;
+            right: -24px;
+            transform: translateY(-50%);
+            z-index: 1100;
+        }
+        /* Colapso manual da sidebar no desktop (mantém trilho para botão) */
+        .sidebar.collapsed { 
+            width: 20px !important; 
+            border-right: 0 !important; 
+            overflow: visible !important; 
+        }
+        .sidebar.collapsed > .p-6 { display: none !important; }
+        .sidebar.collapsed #collapseSidebar { right: -18px !important; }
+        .map-container { 
+            flex: 1; 
+            min-width: 0;
+            padding-top: 80px; 
+            position: relative;
+            height: calc(100vh - 80px);
+            min-height: 600px;
+            overflow: hidden;
+            margin: 0;
+            padding-left: 0;
+            padding-right: 0;
+        }
+        #map { 
+            width: 100% !important; 
+            height: 100% !important; 
+            min-height: 600px !important;
+            border-radius: 0; 
+            z-index: 1;
+            background-color: #e5e7eb;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        /* Indicador de carregamento do mapa */
+        #map::before {
+            content: 'Carregando mapa...';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 1000;
+            background: white;
+            padding: 1rem 2rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            display: none;
+        }
+        
+        /* Corrige problema de altura no Leaflet */
+        .leaflet-container {
+            height: 100% !important;
+            width: 100% !important;
+            z-index: 1;
+        }
+        .header {
+            position: absolute; top: 0; left: 0; right: 0; z-index: 1000;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border-bottom: 1px solid #e2e8f0;
+            height: 80px;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1);
+        }
+        /* Updated button styles to use modern primary colors */
+        .btn-primary { 
+            background: linear-gradient(135deg, #940700 0%, #7a0600 100%);
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 2px 4px rgba(148, 7, 0, 0.25);
+        }
+        .btn-primary:hover { 
+            background: linear-gradient(135deg, #7a0600 0%, #5f0500 100%);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(148, 7, 0, 0.35);
+        }
+        .btn-primary:disabled { 
+            background: #9ca3af; 
+            cursor: not-allowed; 
+            transform: none;
+            box-shadow: none;
+        }
+        /* Updated tab navigation with modern accent colors */
+        .panel-nav button.active { 
+            color: #0891b2; 
+            border-bottom: 3px solid #0891b2;
+            background: linear-gradient(135deg, rgba(8, 145, 178, 0.1) 0%, rgba(8, 145, 178, 0.05) 100%);
+        }
+        .panel-nav button:hover:not(.active) {
+            color: #8b5cf6;
+            background: rgba(139, 92, 246, 0.05);
+        }
+        /* Enhanced input focus states */
+        .input-group input:focus { 
+            border-color: #0891b2; 
+            box-shadow: 0 0 0 3px rgba(8, 145, 178, 0.1);
+            outline: none;
+        }
+        /* Updated risk level colors to be more vibrant */
+        .risk-baixo { 
+            background: linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%); 
+            color: #166534; 
+            border-left: 4px solid #22c55e;
+        }
+        .risk-medio { 
+            background: linear-gradient(135deg, #fef9c3 0%, #fef08a 100%); 
+            color: #854d0e;
+            border-left: 4px solid #eab308;
+        }
+        .risk-alto { 
+            background: linear-gradient(135deg, #ffedd5 0%, #fed7aa 100%); 
+            color: #c2410c;
+            border-left: 4px solid #f97316;
+        }
+        .risk-muito-alto { 
+            background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%); 
+            color: #b91c1c;
+            border-left: 4px solid #ef4444;
+        }
+        /* Texto dos itens de risco em preto, com alta prioridade e sem opacidade */
+        #searchPanel .risk-item, #searchPanel .risk-item * {
+            color: #0b0f19 !important;
+            opacity: 1 !important;
+            -webkit-text-fill-color: #0b0f19 !important;
+        }
+        .suggestions-list {
+            position: absolute; top: 100%; left: 0; right: 0;
+            background: white; 
+            border: 1px solid #d1d5db; 
+            border-top: none;
+            border-radius: 0 0 12px 12px; 
+            max-height: 200px; 
+            overflow-y: auto; 
+            z-index: 1000;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+        .suggestion-item:hover {
+            background: linear-gradient(135deg, rgba(8, 145, 178, 0.1) 0%, rgba(8, 145, 178, 0.05) 100%);
+        }
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #0891b2;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        /* Enhanced route option cards */
+        .route-option {
+            border: 2px solid #e5e7eb;
+            transition: all 0.3s ease-in-out;
+            background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+        .route-option:hover {
+            border-color: #8b5cf6;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(139, 92, 246, 0.15);
+        }
+        .route-option.selected {
+            border-color: #0891b2;
+            background: linear-gradient(135deg, rgba(8, 145, 178, 0.1) 0%, rgba(8, 145, 178, 0.05) 100%);
+            box-shadow: 0 4px 12px rgba(8, 145, 178, 0.2);
+        }
+        /* Enhanced cards with modern styling */
+        .modern-card {
+            background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            transition: all 0.2s ease-in-out;
+        }
+        .modern-card:hover {
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            transform: translateY(-1px);
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                position: absolute;
+                transform: translateX(-100%);
+                box-shadow: 0 0 20px rgba(0,0,0,0.2);
+            }
+            .sidebar.open {
+                transform: translateX(0);
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <div class="app-container">
+        <!-- Enhanced header with modern styling and better branding -->
+        <header class="header flex items-center justify-between px-6">
+            <div class="flex items-center gap-4">
+                 <button id="menuToggle" class="md:hidden p-2 -ml-2 text-gray-600 hover:text-primary-600 transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" /></svg>
+                </button>
+                <div class="flex items-center gap-3">
+                    <!-- Logo modo claro (maior) -->
+                    <img id="logoLight" src="/logo-neoroute-light.png" alt="NeoRoute" class="block dark:hidden h-24 w-auto object-contain cursor-pointer" onerror="this.onerror=null;this.src='/placeholder-logo.png';" />
+                    <!-- Logo modo escuro (mesmo tamanho) -->
+                    <img id="logoDark" src="/logo-neoroute-dark.png" alt="NeoRoute" class="hidden dark:block h-24 w-auto object-contain cursor-pointer" onerror="this.onerror=null;this.style.display='none';" />
+                </div>
+            </div>
+            
+            <!-- Navigation Buttons -->
+            <div class="flex items-center gap-2">
+                <a href="/dashboard" class="nav-button flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-gray-600 hover:text-primary-600 hover:bg-gray-100 transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                    </svg>
+                    Dashboard
+                </a>
+                <a href="/rodizio" class="nav-button flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-gray-600 hover:text-primary-600 hover:bg-gray-100 transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                    Rodízio
+                </a>
+            </div>
+            
+            <button id="themeToggle" aria-label="Alternar tema"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 transition-colors dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700">
+              <svg id="themeIcon" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+              </svg>
+            </button>
+        </header>
+
+        <aside class="sidebar" id="sidebar">
+            <!-- Botão acoplado ao lado direito da sidebar -->
+            <button id="collapseSidebar" aria-label="Alternar barra lateral"
+              class="inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-700 shadow-md hover:bg-gray-100 transition-colors">
+              <svg id="collapseIcon" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 5l-5 7 5 7" />
+                <path d="M3 12h18" />
+              </svg>
+            </button>
+            <div class="p-6">
+                <!-- Enhanced navigation tabs with modern styling -->
+                <nav class="flex border-b border-gray-200 mb-6 panel-nav">
+                    <button id="searchTab" data-panel="searchPanel" class="panel-tab active flex-1 py-3 text-sm font-semibold text-center text-gray-500 hover:text-primary-600 transition-all duration-200 rounded-t-lg">
+                        <span class="flex items-center justify-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                            </svg>
+                            Buscar
+                        </span>
+                    </button>
+                    <button id="routeTab" data-panel="routePanel" class="panel-tab flex-1 py-3 text-sm font-semibold text-center text-gray-500 hover:text-primary-600 transition-all duration-200 rounded-t-lg">
+                        <span class="flex items-center justify-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path>
+                            </svg>
+                            Rota
+                        </span>
+                    </button>
+                    <button id="alertsTab" data-panel="alertsPanel" class="panel-tab flex-1 py-3 text-sm font-semibold text-center text-gray-500 hover:text-primary-600 transition-all duration-200 rounded-t-lg relative">
+                        <span class="flex items-center justify-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"></path>
+                            </svg>
+                            Alertas
+                        </span>
+                        <span id="alertCountBadge" class="hidden absolute -top-1 -right-1 bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">0</span>
+                    </button>
+                </nav>
+
+                <div id="searchPanel" class="panel-content">
+                    <!-- Enhanced search panel with modern card styling -->
+                    <div class="modern-card p-6">
+                        <div class="flex items-center gap-3 mb-6">
+                            <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: linear-gradient(135deg,#940700 0%, #7a0600 100%)">
+                                <svg class="w-4 h-4" fill="none" stroke="#ffffff" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path>
+                                </svg>
+                            </div>
+                            <h2 class="text-xl font-bold text-gray-800">Planejamento de Rota</h2>
+                        </div>
+                        <div class="space-y-5">
+                            <div class="input-group relative">
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Ponto de Partida</label>
+                                <div class="relative">
+                                    <span class="absolute left-4 top-1/2 -translate-y-1/2 text-green-500 text-lg">📍</span>
+                                    <input type="text" id="originInput" placeholder="Digite o endereço de origem" class="w-full pl-12 pr-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:outline-none transition-all duration-200 bg-white" autocomplete="off">
+                                </div>
+                                <div id="originSuggestions" class="suggestions-list" style="display: none;"></div>
+                            </div>
+                            <div class="input-group relative">
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Destino</label>
+                                <div class="relative">
+                                    <span class="absolute left-4 top-1/2 -translate-y-1/2 text-red-500 text-lg">🎯</span>
+                                    <input type="text" id="destinationInput" placeholder="Digite o endereço de destino" class="w-full pl-12 pr-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:outline-none transition-all duration-200 bg-white" autocomplete="off">
+                                </div>
+                                <div id="destinationSuggestions" class="suggestions-list" style="display: none;"></div>
+                            </div>
+                            
+                            <button class="btn-primary w-full text-white font-semibold py-4 rounded-xl text-sm flex items-center justify-center gap-3 transition-all duration-200" id="calculateRoute" disabled>
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                                </svg>
+                                <span id="btn-text">Calcular Rotas</span>
+                                <div id="btn-loader" class="loader hidden"></div>
+                            </button>
+                        </div>
+                        <!-- Enhanced risk level indicators -->
+                        <div class="mt-8 pt-6 border-t border-gray-200">
+                             <h4 class="text-sm font-bold uppercase text-gray-600 mb-4 flex items-center gap-2">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.031 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                                </svg>
+                                Níveis de Risco
+                             </h4>
+                             <div class="space-y-3 text-sm">
+                                 <div class="risk-item risk-baixo px-4 py-3 rounded-xl flex items-center gap-3 font-medium">
+                                    <span class="text-lg">🛡️</span> Risco Baixo
+                                 </div>
+                                 <div class="risk-item risk-medio px-4 py-3 rounded-xl flex items-center gap-3 font-medium">
+                                    <span class="text-lg">⚠️</span> Risco Médio
+                                 </div>
+                                 <div class="risk-item risk-alto px-4 py-3 rounded-xl flex items-center gap-3 font-medium">
+                                    <span class="text-lg">🚨</span> Risco Alto
+                                 </div>
+                                 <div class="risk-item risk-muito-alto px-4 py-3 rounded-xl flex items-center gap-3 font-medium">
+                                    <span class="text-lg">💀</span> Risco Muito Alto
+                                 </div>
+                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="routePanel" class="panel-content" style="display: none;">
+                    <div id="route-placeholder" class="text-center p-12 text-gray-500">
+                        <div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <svg class="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path>
+                            </svg>
+                        </div>
+                        <p class="font-semibold text-lg">Nenhuma Rota Calculada</p>
+                        <p class="text-sm mt-2">Utilize a aba "Buscar" para planejar sua viagem.</p>
+                    </div>
+                    <div id="route-details" class="hidden">
+                        <!-- Filtros foram movidos para um painel flutuante abaixo do botão de tema -->
+                        <h3 class="font-bold text-lg mb-4 flex items-center gap-2">
+                            <svg class="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path>
+                            </svg>
+                            Opções de Rota
+                        </h3>
+                        <div id="routeOptions" class="space-y-4 mb-6"></div>
+                        <h3 class="font-bold text-lg mb-3 border-t pt-6 flex items-center gap-2">
+                            <svg class="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                            </svg>
+                            Instruções da Rota Selecionada
+                        </h3>
+                        <div id="routeSteps" class="space-y-3 max-h-96 overflow-y-auto pr-2"></div>
+                    </div>
+                </div>
+
+                <div id="alertsPanel" class="panel-content" style="display: none;">
+                    <div id="alertsList">
+                         <div class="text-center p-12 text-gray-500">
+                             <div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                                <svg class="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"></path>
+                                </svg>
+                             </div>
+                             <p class="font-semibold text-lg">Nenhum Alerta Ativo</p>
+                             <p class="text-sm mt-2">Alertas sobre a rota selecionada aparecerão aqui.</p>
+                         </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <main class="map-container" id="map-container">
+            <div id="map" style="width: 100%; height: 100%; min-height: 600px; background-color: #e5e7eb; position: relative;">
+                <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1000; background: white; padding: 1rem 2rem; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" id="map-loading">
+                    <p style="margin: 0; color: #666;">Carregando mapa...</p>
+                </div>
+            </div>
+            <div id="mobile-overlay" class="md:hidden fixed inset-0 bg-black/50 z-50 hidden"></div>
+            <!-- Botão e painel de filtros flutuantes -->
+            <div class="fixed top-24 right-2 z-[3000] space-y-2 flex flex-col items-end">
+                <button id="filtersToggle" aria-label="Alternar filtros"
+                    class="inline-flex h-10 px-3 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-700 shadow-md hover:bg-gray-100 transition-colors">
+                    Filtros
+                </button>
+                <div id="filtersPanel" class="modern-card p-4 rounded-xl border border-gray-200 bg-white shadow-md w-[280px] hidden" style="margin-right:0">
+                    <div class="space-y-3 text-sm text-gray-700">
+                        <label class="flex items-center gap-2">
+                            <input id="toggleGas" type="checkbox" class="h-4 w-4" checked>
+                            Mostrar Postos
+                        </label>
+                        <label class="flex items-center gap-2">
+                            <input id="toggleRestaurants" type="checkbox" class="h-4 w-4" checked>
+                            Mostrar Restaurantes
+                        </label>
+                        <label class="flex items-center gap-2">
+                            <input id="toggleRiskPoints" type="checkbox" class="h-4 w-4" checked>
+                            Mostrar Pontos de Risco
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Botão de alternância de tema movido para o header -->
+
+    <script>
+        let map;
+        let routeLayers = []; // Leaflet layers para rotas
+        let analyzedRoutesData = [];
+        let lastDirectionsResult = null;
+        let currentMarkers = [];
+        let gasMarkers = [];
+        let restaurantMarkers = [];
+        let showRisk = true;
+        let showGas = true;
+        let showRestaurants = true;
+        let currentSelectedRoute = null;
+        let autocompleteDebounceTimer = null;
+
+        let crimeData = [];
+
+        function initMap() {
+            console.log('[DEBUG] initMap() iniciado');
+            
+            // Remove o indicador de loading
+            const loadingDiv = document.getElementById('map-loading');
+            if (loadingDiv) {
+                loadingDiv.remove();
+                console.log('[DEBUG] Indicador de loading removido');
+            }
+            
+            // Verifica se o elemento do mapa existe
+            const mapElement = document.getElementById('map');
+            if (!mapElement) {
+                console.error('[DEBUG] Elemento #map não encontrado no DOM');
+                return;
+            }
+            console.log('[DEBUG] Elemento #map encontrado');
+
+            // Verifica se Leaflet está disponível
+            if (typeof L === 'undefined') {
+                console.error('[DEBUG] Leaflet não está disponível');
+                mapElement.innerHTML = '<div class="w-full h-full bg-gray-200 flex items-center justify-center text-center p-4"><p class="font-semibold text-red-600">Erro: Biblioteca Leaflet não está disponível. Recarregue a página.</p></div>';
+                return;
+            }
+            console.log('[DEBUG] Leaflet está disponível, L.map existe?', typeof L.map === 'function');
+
+            try {
+                console.log('[DEBUG] Tentando criar mapa...');
+                
+                // Verifica se o elemento tem tamanho
+                const rect = mapElement.getBoundingClientRect();
+                console.log('[DEBUG] Tamanho do elemento:', rect.width, 'x', rect.height);
+                
+                if (rect.width === 0 || rect.height === 0) {
+                    console.warn('[DEBUG] Elemento sem tamanho, aguardando...');
+                    setTimeout(initMap, 500);
+                    return;
+                }
+                
+                // Inicializa o mapa Leaflet
+                console.log('[DEBUG] Criando instância L.map...');
+                map = L.map('map', {
+                    center: [-23.5505, -46.6333], // São Paulo, Brasil
+                    zoom: 12,
+                    zoomControl: true,
+                    attributionControl: true
+                });
+                console.log('[DEBUG] Mapa criado:', map);
+
+                // Remove indicador de carregamento
+                const loadingIndicator = document.getElementById('map-loading');
+                if (loadingIndicator) {
+                    loadingIndicator.remove();
+                }
+
+                // Adiciona camada de tiles do OpenStreetMap
+                console.log('[DEBUG] Adicionando tiles...');
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                    maxZoom: 19
+                }).addTo(map);
+                console.log('[DEBUG] Tiles adicionados');
+                
+                // Força atualização do tamanho após um breve delay
+                setTimeout(() => {
+                    if (map) {
+                        map.invalidateSize();
+                    }
+                }, 300);
+
+                // Atualiza tamanho do mapa quando o tema muda
+                const observer = new MutationObserver(() => {
+                    if (map) {
+                        setTimeout(() => {
+                            try {
+                                map.invalidateSize();
+                            } catch (e) {
+                                console.warn('Erro ao invalidar tamanho:', e);
+                            }
+                        }, 100);
+                    }
+                });
+                observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+                
+                // Invalida tamanho quando a janela é redimensionada
+                window.addEventListener('resize', () => {
+                    if (map) {
+                        setTimeout(() => {
+                            try {
+                                map.invalidateSize();
+                            } catch (e) {
+                                console.warn('Erro ao invalidar tamanho no resize:', e);
+                            }
+                        }, 100);
+                    }
+                });
+                
+                console.log('[DEBUG] Configurando event listeners...');
+                try {
+                    setupEventListeners();
+                    console.log('[DEBUG] Event listeners configurados');
+                } catch (e) {
+                    console.error('[DEBUG] Erro ao configurar event listeners:', e);
+                }
+                
+                console.log('[DEBUG] Carregando dados de crime...');
+                try {
+                    loadScrapedData();
+                } catch (e) {
+                    console.error('[DEBUG] Erro ao carregar dados de crime:', e);
+                }
+                
+                // Atualiza dados de crime a cada 5 minutos
+                setInterval(() => {
+                    try {
+                        refreshCrimeDataAndRedraw();
+                    } catch (e) {
+                        console.error('[DEBUG] Erro ao atualizar dados de crime:', e);
+                    }
+                }, 5 * 60 * 1000);
+                
+                console.log('[DEBUG] ✅✅✅ Mapa inicializado com SUCESSO! ✅✅✅');
+            } catch (error) {
+                console.error('[DEBUG] ❌❌❌ Erro ao inicializar mapa:', error);
+                console.error('[DEBUG] Tipo do erro:', typeof error);
+                console.error('[DEBUG] Mensagem:', error.message);
+                console.error('[DEBUG] Stack:', error.stack);
+                if (mapElement) {
+                    const errorMsg = error.message || String(error);
+                    mapElement.innerHTML = '<div class="w-full h-full bg-gray-200 flex items-center justify-center text-center p-4"><div><p class="font-semibold text-red-600 text-lg mb-2">Erro ao inicializar o mapa</p><p class="text-sm text-gray-700">' + errorMsg + '</p><p class="text-xs text-gray-500 mt-2">Verifique o console (F12) para mais detalhes.</p><p class="text-xs text-gray-400 mt-1">Erro completo no console do navegador.</p></div></div>';
+                }
+            }
+        }
+
+        function addRiskMarkers() {
+            crimeData.forEach(crime => {
+                const marker = L.circleMarker([crime.lat, crime.lng], {
+                    radius: 6,
+                    fillColor: '#ef4444',
+                    color: '#ffffff',
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: 0.95
+                }).addTo(map);
+                marker.bindPopup(`${crime.type || 'Ocorrência'}`);
+                currentMarkers.push(marker);
+            });
+        }
+
+        function clearRiskMarkers() {
+            currentMarkers.forEach(m => map.removeLayer(m));
+            currentMarkers = [];
+        }
+
+        function clearGasMarkers() {
+            gasMarkers.forEach(m => map.removeLayer(m));
+            gasMarkers = [];
+        }
+
+        function clearRestaurantMarkers() {
+            restaurantMarkers.forEach(m => map.removeLayer(m));
+            restaurantMarkers = [];
+        }
+
+        function setupGasStationsLayer() {
+            // Atualiza postos próximos sempre que o mapa parar de se mover
+            const debounced = debounce(() => {
+                try { loadGasStationsNearby(); } catch {}
+            }, 600);
+            map.on('moveend', debounced);
+            // Primeira carga
+            loadGasStationsNearby();
+        }
+
+        async function loadGasStationsNearby() {
+            if (!map) return;
+            const center = map.getCenter();
+            if (!center) return;
+            
+            try {
+                clearGasMarkers();
+                const lat = center.lat;
+                const lng = center.lng;
+                
+                const results = await searchNearbyPlaces(lat, lng, 4000, 'posto gasolina');
+                
+                results.slice(0, 50).forEach(place => {
+                    const pos = place.geometry && place.geometry.location;
+                    if (!pos) return;
+                    
+                    const marker = L.marker([pos.lat, pos.lng], {
+                        icon: getGasIcon(),
+                        title: place.name || 'Posto de gasolina'
+                    }).addTo(map);
+                    
+                    marker.bindPopup(buildGasInfoContent(place));
+                    gasMarkers.push(marker);
+                });
+            } catch (error) {
+                console.error('Erro ao carregar postos próximos:', error);
+            }
+        }
+
+        function debounce(fn, wait) {
+            let t;
+            return function(...args) {
+                clearTimeout(t);
+                t = setTimeout(() => fn.apply(this, args), wait);
+            };
+        }
+
+        // Retorna um caminho mais denso usando os steps da rota (mais preciso que o overview)
+        function getDenseRoutePath(route) {
+            try {
+                const leg = route && route.legs && route.legs[0];
+                const hasSteps = !!(leg && Array.isArray(leg.steps) && leg.steps.length);
+                if (hasSteps) {
+                    const dense = [];
+                    leg.steps.forEach(step => {
+                        if (Array.isArray(step.path)) dense.push(...step.path);
+                    });
+                    if (dense.length > 1) return dense;
+                }
+                // fallback: overview
+                return route.overview_path || [];
+            } catch { return []; }
+        }
+
+        // Cria amostras aproximadamente equidistantes ao longo do caminho (em metros)
+        function buildEquidistantSamples(path, spacingMeters) {
+            try {
+                if (!Array.isArray(path) || path.length < 2) return [];
+                const samples = [path[0]];
+                let carry = 0;
+                for (let i = 0; i < path.length - 1; i++) {
+                    const a = path[i];
+                    const b = path[i + 1];
+                    // Extrai coordenadas
+                    const aLat = typeof a.lat === 'function' ? a.lat() : a.lat;
+                    const aLng = typeof a.lng === 'function' ? a.lng() : a.lng;
+                    const bLat = typeof b.lat === 'function' ? b.lat() : b.lat;
+                    const bLng = typeof b.lng === 'function' ? b.lng() : b.lng;
+                    
+                    const seg = haversineDistance({ lat: aLat, lng: aLng }, { lat: bLat, lng: bLng }) * 1000; // m
+                    let dist = carry + seg;
+                    // adiciona 1 ponto por múltiplo de spacing
+                    while (dist >= spacingMeters) {
+                        // fração ao longo do segmento
+                        const need = spacingMeters - carry;
+                        const t = Math.max(0, Math.min(1, need / seg));
+                        const lat = aLat + (bLat - aLat) * t;
+                        const lng = aLng + (bLng - aLng) * t;
+                        samples.push({ lat, lng });
+                        dist -= spacingMeters;
+                        carry = 0;
+                    }
+                    carry += seg % spacingMeters;
+                    if (carry >= spacingMeters) carry -= spacingMeters;
+                }
+                samples.push(path[path.length - 1]);
+                return samples;
+            } catch { return path || []; }
+        }
+
+        let lastSearchPlacesTime = 0;
+        const SEARCH_PLACES_MIN_INTERVAL = 1000; // 1 segundo entre requisições
+
+        // Busca lugares próximos usando Nominatim
+        async function searchNearbyPlaces(lat, lng, radius, query) {
+            try {
+                // Rate limiting
+                const now = Date.now();
+                const timeSinceLastRequest = now - lastSearchPlacesTime;
+                if (timeSinceLastRequest < SEARCH_PLACES_MIN_INTERVAL) {
+                    await new Promise(resolve => setTimeout(resolve, SEARCH_PLACES_MIN_INTERVAL - timeSinceLastRequest));
+                }
+                lastSearchPlacesTime = Date.now();
+
+                // Valida coordenadas
+                if (!lat || !lng || isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+                    console.warn('Coordenadas inválidas para busca de lugares:', lat, lng);
+                    return [];
+                }
+
+                // Nominatim usa bbox para busca por proximidade (mais eficiente que radius)
+                // Converte radius (metros) para graus aproximados
+                const latDegree = radius / 111320; // ~111.32 km por grau de latitude
+                const lngDegree = radius / (111320 * Math.cos(lat * Math.PI / 180));
+                const bbox = `${lng - lngDegree},${lat - latDegree},${lng + lngDegree},${lat + latDegree}`;
+
+                const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&bounded=1&viewbox=${bbox}&limit=10&addressdetails=1`;
+                const response = await fetch(url, {
+                    headers: {
+                        'User-Agent': 'NeoRoute GPS Application',
+                        'Accept-Language': 'pt-BR,pt;q=0.9'
+                    }
+                });
+
+                if (!response.ok) {
+                    console.warn('Erro na resposta do Nominatim (busca lugares):', response.status);
+                    return [];
+                }
+
+                const data = await response.json();
+                return (data || []).map(item => ({
+                    name: item.display_name ? item.display_name.split(',')[0] : 'Local',
+                    place_id: item.place_id,
+                    geometry: {
+                        location: {
+                            lat: parseFloat(item.lat),
+                            lng: parseFloat(item.lon)
+                        }
+                    },
+                    formatted_address: item.display_name,
+                    vicinity: item.display_name,
+                    display_name: item.display_name
+                }));
+            } catch (error) {
+                console.error('Erro ao buscar lugares:', error);
+                return [];
+            }
+        }
+
+        async function loadGasStationsAlongRoute(route) {
+            try {
+                clearGasMarkers();
+                if (!route) return;
+                const path = getDenseRoutePath(route);
+                if (!path || path.length < 2) return;
+                
+                // Amostras equidistantes ~ a cada 200m (reduzido para evitar muitas requisições)
+                const samples = buildEquidistantSamples(path, 200);
+                const placeKeyToPlace = new Map();
+                
+                for (const p of samples.slice(0, 10)) { // Limita a 10 amostras
+                    const lat = typeof p.lat === 'function' ? p.lat() : p.lat;
+                    const lng = typeof p.lng === 'function' ? p.lng() : p.lng;
+                    
+                    const results = await searchNearbyPlaces(lat, lng, 150, 'posto gasolina');
+                    (results || []).forEach(place => {
+                        if (!place?.geometry?.location) return;
+                        const placeLat = place.geometry.location.lat;
+                        const placeLng = place.geometry.location.lng;
+                        
+                        // mantém apenas se estiver a ≤ 50 m do eixo (aumentado para compensar menor precisão)
+                        if (!isLocationNearPath({ lat: placeLat, lng: placeLng }, path, 0.05)) return;
+                        
+                        const key = `${placeLat.toFixed(4)},${placeLng.toFixed(4)}`;
+                        if (!placeKeyToPlace.has(key)) {
+                            placeKeyToPlace.set(key, place);
+                        }
+                    });
+                    if (placeKeyToPlace.size > 50) break;
+                }
+                
+                const places = Array.from(placeKeyToPlace.values());
+                places.forEach(place => {
+                    const pos = place.geometry && place.geometry.location;
+                    if (!pos) return;
+                    
+                    const marker = L.marker([pos.lat, pos.lng], {
+                        icon: getGasIcon(),
+                        title: place.name || 'Posto de gasolina'
+                    }).addTo(map);
+                    
+                    marker.bindPopup(buildGasInfoContent(place));
+                    gasMarkers.push(marker);
+                });
+            } catch (error) {
+                console.error('Erro ao carregar postos:', error);
+            }
+        }
+
+        async function loadRestaurantsAlongRoute(route) {
+            try {
+                clearRestaurantMarkers();
+                if (!route) return;
+                const path = getDenseRoutePath(route);
+                if (!path || path.length < 2) return;
+                
+                const samples = buildEquidistantSamples(path, 200);
+                const placeKeyToPlace = new Map();
+                
+                for (const p of samples.slice(0, 10)) {
+                    const lat = typeof p.lat === 'function' ? p.lat() : p.lat;
+                    const lng = typeof p.lng === 'function' ? p.lng() : p.lng;
+                    
+                    const results = await searchNearbyPlaces(lat, lng, 150, 'restaurante');
+                    (results || []).forEach(place => {
+                        if (!place?.geometry?.location) return;
+                        const placeLat = place.geometry.location.lat;
+                        const placeLng = place.geometry.location.lng;
+                        
+                        if (!isLocationNearPath({ lat: placeLat, lng: placeLng }, path, 0.05)) return;
+                        
+                        const key = `${placeLat.toFixed(4)},${placeLng.toFixed(4)}`;
+                        if (!placeKeyToPlace.has(key)) {
+                            placeKeyToPlace.set(key, place);
+                        }
+                    });
+                    if (placeKeyToPlace.size > 50) break;
+                }
+                
+                const places = Array.from(placeKeyToPlace.values());
+                places.forEach(place => {
+                    const pos = place.geometry && place.geometry.location;
+                    if (!pos) return;
+                    
+                    const marker = L.marker([pos.lat, pos.lng], {
+                        icon: getRestaurantIcon(),
+                        title: place.name || 'Restaurante'
+                    }).addTo(map);
+                    
+                    marker.bindPopup(buildRestaurantInfoContent(place));
+                    restaurantMarkers.push(marker);
+                });
+            } catch (error) {
+                console.error('Erro ao carregar restaurantes:', error);
+            }
+        }
+
+        function buildGasInfoSkeleton() {
+            return `<div style="min-width:260px;padding:8px 6px"><div style=\"height:10px;width:70%;background:#e5e7eb;border-radius:4px;margin-bottom:8px\"></div><div style=\"height:10px;width:100%;background:#e5e7eb;border-radius:4px;margin-bottom:6px\"></div><div style=\"height:10px;width:55%;background:#e5e7eb;border-radius:4px\"></div></div>`;
+        }
+
+        function buildGasInfoContent(place) {
+            const name = place?.name || 'Posto';
+            const addr = place?.formatted_address || place?.vicinity || place?.display_name || '';
+            // Nominatim não fornece ratings ou horários, então simplificamos
+            const fuelPriceRow = `<div style=\"margin-top:8px;font-size:12px;color:#64748b\">Preços: <span style=\"color:#0ea5e9\">indisponíveis via OpenStreetMap</span></div>`;
+            return `<div style=\"min-width:260px;max-width:320px;font-family:DM Sans,system-ui,sans-serif\"><div style=\"display:flex;align-items:center;gap:8px;margin-bottom:6px\"><div style=\"width:10px;height:10px;border-radius:50%;background:#ef4444;box-shadow:0 1px 2px rgba(0,0,0,.2)\"></div><div style=\"font-weight:800;color:#111827\">${name}</div></div><div style=\"color:#475569;font-size:12px;margin-bottom:6px\">${addr}</div>${fuelPriceRow}</div>`;
+        }
+
+        function buildRestaurantInfoSkeleton() {
+            return `<div style="min-width:260px;padding:8px 6px"><div style=\"height:10px;width:70%;background:#e5e7eb;border-radius:4px;margin-bottom:8px\"></div><div style=\"height:10px;width:100%;background:#e5e7eb;border-radius:4px;margin-bottom:6px\"></div><div style=\"height:10px;width:55%;background:#e5e7eb;border-radius:4px\"></div></div>`;
+        }
+
+        function buildRestaurantInfoContent(place) {
+            const name = place?.name || 'Restaurante';
+            const addr = place?.formatted_address || place?.vicinity || place?.display_name || '';
+            // Nominatim não fornece ratings ou horários
+            return `<div style=\"min-width:260px;max-width:320px;font-family:DM Sans,system-ui,sans-serif\"><div style=\"display:flex;align-items:center;gap:8px;margin-bottom:6px\"><div style=\"width:10px;height:10px;border-radius:50%;background:#0ea5e9;box-shadow:0 1px 2px rgba(0,0,0,.2)\"></div><div style=\"font-weight:800;color:#111827\">${name}</div></div><div style=\"color:#475569;font-size:12px;margin-bottom:6px\">${addr}</div></div>`;
+        }
+
+        function isLocationNearPath(location, path, maxKm) {
+            if (!location || !path || path.length < 2) return false;
+            const p = { lat: typeof location.lat === 'function' ? location.lat() : location.lat, lng: typeof location.lng === 'function' ? location.lng() : location.lng };
+            let min = Infinity;
+            for (let i = 0; i < path.length - 1; i++) {
+                const aPoint = path[i];
+                const bPoint = path[i + 1];
+                const a = { lat: typeof aPoint.lat === 'function' ? aPoint.lat() : aPoint.lat, lng: typeof aPoint.lng === 'function' ? aPoint.lng() : aPoint.lng };
+                const b = { lat: typeof bPoint.lat === 'function' ? bPoint.lat() : bPoint.lat, lng: typeof bPoint.lng === 'function' ? bPoint.lng() : bPoint.lng };
+                const d = pointToSegmentDistanceKm(a, b, p);
+                if (d < min) min = d;
+                if (min <= maxKm) return true;
+            }
+            return min <= maxKm;
+        }
+
+        function getGasIcon() {
+            const isDark = document.documentElement.classList.contains('dark');
+            const fill = isDark ? '#ffffff' : '#ef4444';
+            const stroke = isDark ? '#0f172a' : '#ffffff';
+            const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'>
+              <defs>
+                <filter id='shadow' x='-50%' y='-50%' width='200%' height='200%'>
+                  <feDropShadow dx='0' dy='1' stdDeviation='1.5' flood-color='rgba(0,0,0,0.35)'/>
+                </filter>
+              </defs>
+              <g filter='url(#shadow)'>
+                <circle cx='12' cy='12' r='9' fill='${fill}' stroke='${stroke}' stroke-width='1'/>
+                <path d='M8 8h5v8H8z' fill='${isDark ? '#0f172a' : '#ffffff'}' rx='1'/>
+                <path d='M15 9l2 2v5a2 2 0 0 1-2 2h-1' stroke='${isDark ? '#0f172a' : '#ffffff'}' stroke-width='1.5' fill='none'/>
+              </g>
+            </svg>`;
+            const url = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+            return L.icon({
+                iconUrl: url,
+                iconSize: [30, 30],
+                iconAnchor: [15, 15],
+                popupAnchor: [0, -15]
+            });
+        }
+
+        function getRestaurantIcon() {
+            const isDark = document.documentElement.classList.contains('dark');
+            const fill = isDark ? '#ffffff' : '#0ea5e9';
+            const stroke = isDark ? '#0f172a' : '#ffffff';
+            const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'>
+              <defs>
+                <filter id='shadow2' x='-50%' y='-50%' width='200%' height='200%'>
+                  <feDropShadow dx='0' dy='1' stdDeviation='1.5' flood-color='rgba(0,0,0,0.35)'/>
+                </filter>
+              </defs>
+              <g filter='url(#shadow2)'>
+                <circle cx='12' cy='12' r='9' fill='${fill}' stroke='${stroke}' stroke-width='1'/>
+                <path d='M7 6v6a2 2 0 0 0 2 2v4' stroke='${isDark ? '#0f172a' : '#ffffff'}' stroke-width='1.5' fill='none'/>
+                <path d='M11 6v6' stroke='${isDark ? '#0f172a' : '#ffffff'}' stroke-width='1.5'/>
+                <path d='M17 6l-2 2v10' stroke='${isDark ? '#0f172a' : '#ffffff'}' stroke-width='1.5' fill='none'/>
+              </g>
+            </svg>`;
+            const url = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+            return L.icon({
+                iconUrl: url,
+                iconSize: [30, 30],
+                iconAnchor: [15, 15],
+                popupAnchor: [0, -15]
+            });
+        }
+
+        function getRiskColorByIntensity(intensity) {
+            const colors = { 1: '#22c55e', 2: '#eab308', 3: '#f97316', 4: '#ef4444' };
+            return colors[intensity] || '#9ca3af';
+        }
+
+        function getRiskLevelFromScore(score) {
+            // score agora é densidade de risco (peso por km)
+            if (score < 0.05) return { label: 'Baixo', class: 'risk-baixo', intensity: 1, color: '#22c55e' };
+            if (score < 0.15) return { label: 'Médio', class: 'risk-medio', intensity: 2, color: '#eab308' };
+            if (score < 0.3) return { label: 'Alto', class: 'risk-alto', intensity: 3, color: '#f97316' };
+            return { label: 'Muito Alto', class: 'risk-muito-alto', intensity: 4, color: '#ef4444' };
+        }
+
+        function getIntensityFromNatureza(natureza) {
+            const text = (natureza || '').toLowerCase();
+            if (text.includes('homic') || text.includes('latroc') || text.includes('morte')) return 4;
+            if (text.includes('roubo') || text.includes('traf') || text.includes('assalto')) return 3;
+            if (text.includes('furto') || text.includes('amea')) return 2;
+            return 1;
+        }
+
+        async function loadScrapedData() {
+            try {
+                const response = await fetch('/api/coords', { cache: 'no-store' });
+                if (!response.ok) throw new Error('Falha ao carregar coords.json');
+                const rows = await response.json();
+                crimeData = (rows || [])
+                    .filter(r => r && r.latitude != null && r.longitude != null)
+                    .map(r => ({
+                        lat: Number(r.latitude),
+                        lng: Number(r.longitude),
+                        intensity: getIntensityFromNatureza(r.natureza_apurada),
+                        type: r.natureza_apurada || 'Ocorrência'
+                    }));
+                console.log('[coords] carregadas:', crimeData.length);
+                clearRiskMarkers();
+                if (showRisk) addRiskMarkers();
+            } catch (err) {
+                console.warn('Não foi possível carregar coordenadas do scraping. Usando marcadores padrão vazios.', err);
+                crimeData = [];
+                clearRiskMarkers();
+            }
+        }
+
+        async function refreshCrimeDataAndRedraw() {
+            await loadScrapedData();
+            if (lastDirectionsResult && analyzedRoutesData.length > 0) {
+                // Recalcula o risco com as novas ocorrências e re-renderiza rotas
+                const currentRoutes = analyzedRoutesData.map(d => d.route);
+                analyzedRoutesData = analyzeRoutesRisk(currentRoutes);
+                analyzedRoutesData.sort((a, b) => a.riskScore - b.riskScore);
+                displayRouteOptions();
+            }
+        }
+
+        function setupEventListeners() {
+            try {
+                // Tabs do painel
+                const panelTabs = document.querySelectorAll('.panel-tab');
+                if (panelTabs.length > 0) {
+                    panelTabs.forEach(tab => {
+                        tab.addEventListener('click', () => {
+                            try {
+                                const panelId = tab.dataset.panel;
+                                document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
+                                tab.classList.add('active');
+                                document.querySelectorAll('.panel-content').forEach(p => p.style.display = 'none');
+                                const targetPanel = document.getElementById(panelId);
+                                if (targetPanel) {
+                                    targetPanel.style.display = 'block';
+                                }
+                                const sidebar = document.getElementById('sidebar');
+                                if (sidebar && sidebar.classList.contains('open')) {
+                                    toggleSidebar();
+                                }
+                            } catch (e) {
+                                console.error('Erro ao manipular tab:', e);
+                            }
+                        });
+                    });
+                }
+
+                // Botão de calcular rota
+                const calculateBtn = document.getElementById('calculateRoute');
+                if (calculateBtn) {
+                    calculateBtn.addEventListener('click', calculateRoute);
+                }
+
+                // Inputs de origem e destino
+                const originInput = document.getElementById('originInput');
+                const destinationInput = document.getElementById('destinationInput');
+                
+                if (originInput) {
+                    originInput.addEventListener('input', () => {
+                        try {
+                            handleAutocomplete('origin', originInput.value);
+                        } catch (e) {
+                            console.error('Erro no autocomplete de origem:', e);
+                        }
+                    });
+                }
+                
+                if (destinationInput) {
+                    destinationInput.addEventListener('input', () => {
+                        try {
+                            handleAutocomplete('destination', destinationInput.value);
+                        } catch (e) {
+                            console.error('Erro no autocomplete de destino:', e);
+                        }
+                    });
+                }
+                
+                // Fechar sugestões ao clicar fora
+                document.addEventListener('click', (e) => {
+                    try {
+                        if (!e.target.closest('.input-group')) {
+                            hideSuggestions();
+                        }
+                    } catch (e) {
+                        // Ignora erros
+                    }
+                });
+
+                // Menu toggle mobile
+                const menuToggle = document.getElementById('menuToggle');
+                if (menuToggle) {
+                    menuToggle.addEventListener('click', toggleSidebar);
+                }
+                
+                const mobileOverlay = document.getElementById('mobile-overlay');
+                if (mobileOverlay) {
+                    mobileOverlay.addEventListener('click', toggleSidebar);
+                }
+
+                // Filtros de POIs
+                const toggleGas = document.getElementById('toggleGas');
+                const toggleRestaurants = document.getElementById('toggleRestaurants');
+                const toggleRiskPoints = document.getElementById('toggleRiskPoints');
+                
+                if (toggleGas) {
+                    toggleGas.addEventListener('change', () => {
+                        try {
+                            showGas = toggleGas.checked;
+                            if (!showGas) { 
+                                clearGasMarkers(); 
+                            } else if (currentSelectedRoute) { 
+                                loadGasStationsAlongRoute(currentSelectedRoute); 
+                            }
+                        } catch (e) {
+                            console.error('Erro ao alternar postos:', e);
+                        }
+                    });
+                }
+                
+                if (toggleRestaurants) {
+                    toggleRestaurants.addEventListener('change', () => {
+                        try {
+                            showRestaurants = toggleRestaurants.checked;
+                            if (!showRestaurants) { 
+                                clearRestaurantMarkers(); 
+                            } else if (currentSelectedRoute) { 
+                                loadRestaurantsAlongRoute(currentSelectedRoute); 
+                            }
+                        } catch (e) {
+                            console.error('Erro ao alternar restaurantes:', e);
+                        }
+                    });
+                }
+                
+                if (toggleRiskPoints) {
+                    toggleRiskPoints.addEventListener('change', () => {
+                        try {
+                            showRisk = toggleRiskPoints.checked;
+                            clearRiskMarkers();
+                            if (showRisk) {
+                                addRiskMarkers();
+                            }
+                        } catch (e) {
+                            console.error('Erro ao alternar pontos de risco:', e);
+                        }
+                    });
+                }
+                
+                console.log('✅ Event listeners configurados');
+            } catch (error) {
+                console.error('❌ Erro ao configurar event listeners:', error);
+            }
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('mobile-overlay');
+            sidebar.classList.toggle('open');
+            overlay.classList.toggle('hidden');
+        }
+
+        let lastAutocompleteTime = 0;
+        const AUTECOMPLETE_MIN_INTERVAL = 1000; // 1 segundo entre requisições
+
+        async function handleAutocomplete(type, query) {
+            validateInputs();
+            if (query.length < 3) { hideSuggestions(type); return; }
+            
+            // Debounce para evitar muitas requisições
+            if (autocompleteDebounceTimer) {
+                clearTimeout(autocompleteDebounceTimer);
+            }
+            
+            autocompleteDebounceTimer = setTimeout(async () => {
+                try {
+                    // Rate limiting: aguarda intervalo mínimo
+                    const now = Date.now();
+                    const timeSinceLastRequest = now - lastAutocompleteTime;
+                    if (timeSinceLastRequest < AUTECOMPLETE_MIN_INTERVAL) {
+                        await new Promise(resolve => setTimeout(resolve, AUTECOMPLETE_MIN_INTERVAL - timeSinceLastRequest));
+                    }
+                    lastAutocompleteTime = Date.now();
+
+                    // Usa Nominatim API para autocomplete
+                    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&countrycodes=br&limit=5&addressdetails=1`;
+                    const response = await fetch(url, {
+                        headers: {
+                            'User-Agent': 'NeoRoute GPS Application',
+                            'Accept-Language': 'pt-BR,pt;q=0.9'
+                        }
+                    });
+
+                    if (!response.ok) {
+                        console.warn('Erro na resposta do Nominatim (autocomplete):', response.status);
+                        hideSuggestions(type);
+                        return;
+                    }
+
+                    const data = await response.json();
+                    
+                    if (data && data.length > 0) {
+                        const predictions = data.map(item => ({
+                            description: item.display_name,
+                            place_id: item.place_id,
+                            geometry: {
+                                location: {
+                                    lat: parseFloat(item.lat),
+                                    lng: parseFloat(item.lon)
+                                }
+                            }
+                        }));
+                        showSuggestions(type, predictions);
+                    } else {
+                        hideSuggestions(type);
+                    }
+                } catch (error) {
+                    console.error('Erro no autocomplete:', error);
+                    hideSuggestions(type);
+                }
+            }, 500); // Aumentado para 500ms para dar mais tempo de digitação
+        }
+        
+        function showSuggestions(type, predictions) {
+            const suggestionsDiv = document.getElementById(`${type}Suggestions`);
+            if (!suggestionsDiv) {
+                console.warn(`Elemento ${type}Suggestions não encontrado`);
+                return;
+            }
+            
+            if (!predictions || predictions.length === 0) {
+                hideSuggestions(type);
+                return;
+            }
+            
+            suggestionsDiv.innerHTML = '';
+            predictions.slice(0, 5).forEach(prediction => {
+                if (!prediction || !prediction.description) return;
+                
+                const item = document.createElement('div');
+                item.className = 'suggestion-item px-4 py-3 text-sm cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors';
+                item.textContent = prediction.description;
+                
+                item.addEventListener('click', () => {
+                    const input = document.getElementById(`${type}Input`);
+                    if (input) {
+                        input.value = prediction.description;
+                    }
+                    hideSuggestions();
+                    validateInputs();
+                });
+                suggestionsDiv.appendChild(item);
+            });
+            suggestionsDiv.style.display = 'block';
+        }
+
+        function hideSuggestions(type) {
+            if (type) {
+                const el = document.getElementById(`${type}Suggestions`);
+                if (el) el.style.display = 'none';
+            } else {
+                const originEl = document.getElementById('originSuggestions');
+                const destEl = document.getElementById('destinationSuggestions');
+                if (originEl) originEl.style.display = 'none';
+                if (destEl) destEl.style.display = 'none';
+            }
+        }
+        
+        function validateInputs() {
+            const originInput = document.getElementById('originInput');
+            const destinationInput = document.getElementById('destinationInput');
+            const calculateBtn = document.getElementById('calculateRoute');
+            
+            if (!originInput || !destinationInput || !calculateBtn) {
+                console.warn('Elementos de input não encontrados');
+                return;
+            }
+            
+            const origin = originInput.value.trim();
+            const destination = destinationInput.value.trim();
+            calculateBtn.disabled = !origin || !destination;
+        }
+
+        function setLoading(isLoading) {
+            document.getElementById('btn-text').classList.toggle('hidden', isLoading);
+            document.getElementById('btn-loader').classList.toggle('hidden', !isLoading);
+            document.getElementById('calculateRoute').disabled = isLoading;
+        }
+
+        function clearRoutes() {
+            routeLayers.forEach(layer => map.removeLayer(layer));
+            routeLayers = [];
+            analyzedRoutesData = [];
+        }
+
+        // Cache para geocodificação (evita requisições repetidas)
+        const geocodeCache = new Map();
+        let lastGeocodeTime = 0;
+        const GEOCODE_MIN_INTERVAL = 1000; // 1 segundo entre requisições (respeita rate limit do Nominatim)
+
+        // Função auxiliar para geocodificar endereço usando Nominatim
+        async function geocodeAddress(address) {
+            if (!address || address.trim().length === 0) return null;
+            
+            // Verifica cache
+            const cacheKey = address.toLowerCase().trim();
+            if (geocodeCache.has(cacheKey)) {
+                return geocodeCache.get(cacheKey);
+            }
+
+            try {
+                // Rate limiting: aguarda intervalo mínimo
+                const now = Date.now();
+                const timeSinceLastRequest = now - lastGeocodeTime;
+                if (timeSinceLastRequest < GEOCODE_MIN_INTERVAL) {
+                    await new Promise(resolve => setTimeout(resolve, GEOCODE_MIN_INTERVAL - timeSinceLastRequest));
+                }
+                lastGeocodeTime = Date.now();
+
+                const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}&countrycodes=br&limit=1&addressdetails=1`;
+                const response = await fetch(url, {
+                    headers: {
+                        'User-Agent': 'NeoRoute GPS Application',
+                        'Accept-Language': 'pt-BR,pt;q=0.9'
+                    }
+                });
+
+                if (!response.ok) {
+                    console.warn('Erro na resposta do Nominatim:', response.status);
+                    return null;
+                }
+
+                const data = await response.json();
+                if (data && data.length > 0) {
+                    const result = {
+                        lat: parseFloat(data[0].lat),
+                        lng: parseFloat(data[0].lon),
+                        display_name: data[0].display_name
+                    };
+                    // Armazena no cache
+                    geocodeCache.set(cacheKey, result);
+                    return result;
+                }
+                return null;
+            } catch (error) {
+                console.error('Erro ao geocodificar:', error);
+                return null;
+            }
+        }
+
+        // Função para calcular rota usando OSRM
+        async function routePromise(origin, destination, options = {}) {
+            try {
+                // Geocodifica origem e destino
+                const originCoords = typeof origin === 'string' 
+                    ? await geocodeAddress(origin) 
+                    : (origin && typeof origin.lat === 'number' && typeof origin.lng === 'number' ? origin : null);
+                
+                const destCoords = typeof destination === 'string' 
+                    ? await geocodeAddress(destination) 
+                    : (destination && typeof destination.lat === 'number' && typeof destination.lng === 'number' ? destination : null);
+                
+                if (!originCoords || !destCoords || !originCoords.lat || !originCoords.lng || !destCoords.lat || !destCoords.lng) {
+                    console.warn('Coordenadas inválidas:', { originCoords, destCoords });
+                    return null;
+                }
+
+                // Valida coordenadas (latitude: -90 a 90, longitude: -180 a 180)
+                if (Math.abs(originCoords.lat) > 90 || Math.abs(originCoords.lng) > 180 ||
+                    Math.abs(destCoords.lat) > 90 || Math.abs(destCoords.lng) > 180) {
+                    console.warn('Coordenadas fora do range válido');
+                    return null;
+                }
+
+                // Monta URL do OSRM
+                // Permite alternativas se solicitado
+                const alternatives = options.alternatives !== false ? 'true' : 'false';
+                const maxAlternatives = options.maxAlternatives || 3;
+                let url = `https://router.project-osrm.org/route/v1/driving/${originCoords.lng},${originCoords.lat};${destCoords.lng},${destCoords.lat}?overview=full&geometries=geojson&steps=true&alternatives=${alternatives}`;
+                if (alternatives === 'true' && maxAlternatives > 1) {
+                    url += `&number=${maxAlternatives}`;
+                }
+                
+                // Adiciona waypoints se existirem
+                if (options.waypoints && options.waypoints.length > 0) {
+                    const waypoints = await Promise.all(
+                        options.waypoints.map(wp => {
+                            if (typeof wp.location === 'string') {
+                                return geocodeAddress(wp.location);
+                            } else if (wp.location && typeof wp.location.lat === 'number' && typeof wp.location.lng === 'number') {
+                                return Promise.resolve({ lat: wp.location.lat, lng: wp.location.lng });
+                            }
+                            return Promise.resolve(null);
+                        })
+                    );
+                    const validWaypoints = waypoints.filter(wp => wp !== null && wp.lat && wp.lng);
+                    if (validWaypoints.length > 0 && validWaypoints.length <= 25) { // OSRM limita a 25 waypoints
+                        const coords = [
+                            `${originCoords.lng},${originCoords.lat}`,
+                            ...validWaypoints.map(wp => `${wp.lng},${wp.lat}`),
+                            `${destCoords.lng},${destCoords.lat}`
+                        ];
+                        url = `https://router.project-osrm.org/route/v1/driving/${coords.join(';')}?overview=full&geometries=geojson&steps=true&alternatives=false`;
+                    }
+                }
+
+                const response = await fetch(url);
+                if (!response.ok) {
+                    console.warn('Erro na resposta do OSRM:', response.status, response.statusText);
+                    return null;
+                }
+
+                const data = await response.json();
+
+                if (data.code === 'Ok' && data.routes && data.routes.length > 0) {
+                    // Se pediu alternativas e há mais de uma, retorna todas; senão, retorna só a primeira
+                    if (alternatives === 'true' && data.routes.length > 1) {
+                        // Retorna todas as rotas alternativas
+                        const allConvertedRoutes = data.routes.map(route => 
+                            convertOSRMToDirectionsResult(route, originCoords, destCoords)
+                        );
+                        // Extrai as rotas do formato convertido
+                        const routes = allConvertedRoutes.map(converted => converted.routes[0]).filter(Boolean);
+                        if (routes.length > 0) {
+                            return {
+                                routes: routes,
+                                request: { origin: originCoords, destination: destCoords }
+                            };
+                        }
+                    }
+                    // Retorna a primeira rota (padrão ou quando não há alternativas suficientes)
+                    const route = data.routes[0];
+                    return convertOSRMToDirectionsResult(route, originCoords, destCoords);
+                } else if (data.code === 'NoRoute') {
+                    console.warn('Nenhuma rota encontrada entre os pontos');
+                    return null;
+                } else {
+                    console.warn('Erro do OSRM:', data.code, data.message);
+                    return null;
+                }
+            } catch (error) {
+                console.error('Erro ao calcular rota:', error);
+                return null;
+            }
+        }
+
+        // Converte resultado OSRM para formato compatível
+        function convertOSRMToDirectionsResult(osrmRoute, origin, destination) {
+            const geometry = osrmRoute.geometry;
+            const coordinates = geometry.coordinates.map(coord => ({ lat: coord[1], lng: coord[0] }));
+            
+            // Calcula distância total
+            const distanceMeters = Math.round(osrmRoute.distance);
+            const durationSeconds = Math.round(osrmRoute.duration);
+
+            // Cria steps a partir das instruções do OSRM
+            let steps = [];
+            if (osrmRoute.legs && osrmRoute.legs[0] && osrmRoute.legs[0].steps) {
+                steps = osrmRoute.legs[0].steps.map(step => {
+                    // OSRM retorna geometry como array de coordenadas [lng, lat]
+                    const stepPath = step.geometry 
+                        ? step.geometry.coordinates.map(coord => ({ lat: coord[1], lng: coord[0] }))
+                        : [];
+                    
+                    return {
+                        distance: { text: formatDistance(step.distance), value: step.distance },
+                        duration: { text: formatDuration(step.duration), value: step.duration },
+                        instructions: step.maneuver?.instruction || step.maneuver?.type || '',
+                        path: stepPath
+                    };
+                });
+            } else {
+                // Se não houver steps detalhados, cria um step único com todo o caminho
+                steps = [{
+                    distance: { text: formatDistance(distanceMeters), value: distanceMeters },
+                    duration: { text: formatDuration(durationSeconds), value: durationSeconds },
+                    instructions: 'Seguir a rota',
+                    path: coordinates
+                }];
+            }
+
+            // Garante que temos pelo menos coordenadas básicas
+            if (!coordinates || coordinates.length < 2) {
+                console.warn('Rota OSRM sem coordenadas suficientes');
+                return null;
+            }
+
+            return {
+                routes: [{
+                    overview_polyline: '',
+                    overview_path: coordinates,
+                    legs: [{
+                        distance: { text: formatDistance(distanceMeters), value: distanceMeters },
+                        duration: { text: formatDuration(durationSeconds), value: durationSeconds },
+                        start_address: typeof origin === 'string' ? origin : (origin?.display_name || `${origin?.lat || 0}, ${origin?.lng || 0}`),
+                        end_address: typeof destination === 'string' ? destination : (destination?.display_name || `${destination?.lat || 0}, ${destination?.lng || 0}`),
+                        steps: steps.length > 0 ? steps : [{
+                            distance: { text: formatDistance(distanceMeters), value: distanceMeters },
+                            duration: { text: formatDuration(durationSeconds), value: durationSeconds },
+                            instructions: 'Seguir a rota',
+                            path: coordinates
+                        }]
+                    }]
+                }]
+            };
+        }
+
+        // Funções auxiliares
+        function formatDistance(meters) {
+            if (meters < 1000) return `${meters} m`;
+            return `${(meters / 1000).toFixed(1)} km`;
+        }
+
+        function formatDuration(seconds) {
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            if (hours > 0) return `${hours}h ${minutes}min`;
+            return `${minutes} min`;
+        }
+
+        // Codifica polyline simples (implementação básica)
+        function encodePolyline(coordinates) {
+            // Implementação simplificada - retorna string vazia pois não é crítica
+            // O overview_path será usado diretamente
+            return '';
+        }
+
+
+
+
+
+        async function calculateRoute() {
+            const origin = document.getElementById('originInput').value;
+            const destination = document.getElementById('destinationInput').value;
+            
+            if (!origin || !destination) return;
+            
+            setLoading(true);
+            clearRoutes();
+
+            const allRoutes = new Map();
+            const processResults = (result, label = '') => {
+                if (result && result.routes) {
+                    lastDirectionsResult = result;
+                    result.routes.forEach(route => {
+                        // Usa overview_path como chave única, mas permite rotas com labels diferentes
+                        const routeKey = JSON.stringify(route.overview_path);
+                        const existing = allRoutes.get(routeKey);
+                        
+                        // Se já existe uma rota com o mesmo caminho, só adiciona se tiver um label diferente e importante
+                        if (!existing) {
+                            route.routeLabel = label; // Marca a rota com seu objetivo
+                            allRoutes.set(routeKey, route);
+                            console.log(`[ROTA] Adicionada rota com label "${label}"`, route);
+                        } else if (label && (label === 'Mais Segura' || label === 'Mais Rápida' || label === 'Mais Curta')) {
+                            // Se é uma das 3 rotas principais e já existe, força adicionar com um ID único
+                            route.routeLabel = label;
+                            route.forceUnique = true;
+                            // Cria uma chave única adicionando o label
+                            const uniqueKey = routeKey + '_' + label;
+                            allRoutes.set(uniqueKey, route);
+                            console.log(`[ROTA] Forçada adição de rota "${label}" (mesmo caminho, mas objetivo diferente)`);
+                        }
+                    });
+                }
+            };
+
+            // 1) Primeiro, obtém rota padrão (sem alternativas primeiro para garantir que temos pelo menos uma)
+            const standardResult = await routePromise(origin, destination, { alternatives: false });
+            if (!standardResult || !standardResult.routes || standardResult.routes.length === 0) {
+                setLoading(false);
+                const errorMsg = 'Não foi possível encontrar rotas entre os endereços informados. Verifique se os endereços estão corretos e tente novamente.';
+                alert(errorMsg);
+                console.warn('Nenhuma rota encontrada. Origem:', origin, 'Destino:', destination);
+                return;
+            }
+            // NÃO adiciona a rota padrão ainda - vamos calcular as 3 rotas específicas primeiro
+
+            // Variáveis para armazenar as 3 rotas específicas
+            let safestRouteResult = null;
+            let fastestRouteResult = null;
+            let shortestRouteResult = null;
+
+            // 2) ROTA MAIS SEGURA: Calcula waypoints que desviam dos pontos de crime
+            try {
+                if (standardResult && standardResult.routes && standardResult.routes[0] && crimeData.length > 0) {
+                    const safeWpts = computeSafeWaypointsFromResult(standardResult);
+                    if (safeWpts && safeWpts.length > 0) {
+                        // Usa waypoints que desviam dos pontos de risco - tenta diferentes combinações
+                        const combinations = [
+                            safeWpts.slice(0, 1),
+                            safeWpts.slice(0, 2),
+                            safeWpts.slice(1, 2)
+                        ].filter(arr => arr.length > 0);
+                        
+                        for (const combo of combinations) {
+                            const wpt = combo.map(p => ({ location: p, stopover: false }));
+                            const route = await routePromise(origin, destination, { 
+                                waypoints: wpt,
+                                alternatives: false 
+                            });
+                            if (route && route.routes && route.routes.length > 0) {
+                                safestRouteResult = route;
+                                processResults(route, 'Mais Segura');
+                                break; // Para na primeira rota segura válida
+                            }
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn('Erro ao calcular rota mais segura:', e);
+            }
+
+            // 3) ROTA MAIS RÁPIDA: Usa alternativas do OSRM (otimizadas por tempo)
+            try {
+                const altResult = await routePromise(origin, destination, { alternatives: true, maxAlternatives: 5 });
+                if (altResult && altResult.routes && altResult.routes.length > 1) {
+                    // Tenta pegar uma alternativa diferente da rota padrão
+                    let fastestRoute = null;
+                    const standardPath = standardResult.routes[0].overview_path || [];
+                    
+                    for (let i = 1; i < altResult.routes.length; i++) {
+                        const altPath = altResult.routes[i].overview_path || [];
+                        // Verifica se é diferente da rota padrão
+                        if (altPath.length !== standardPath.length || 
+                            JSON.stringify(altPath) !== JSON.stringify(standardPath)) {
+                            fastestRoute = altResult.routes[i];
+                            break;
+                        }
+                    }
+                    
+                    // Se não encontrou alternativa diferente, usa a primeira alternativa mesmo assim
+                    if (!fastestRoute && altResult.routes.length > 1) {
+                        fastestRoute = altResult.routes[1];
+                    } else if (!fastestRoute) {
+                        fastestRoute = altResult.routes[0];
+                    }
+                    
+                    if (fastestRoute) {
+                        fastestRouteResult = {
+                            routes: [fastestRoute]
+                        };
+                        processResults(fastestRouteResult, 'Mais Rápida');
+                        console.log('[ROTA] Rota mais rápida calculada:', fastestRoute);
+                    }
+                } else if (altResult && altResult.routes && altResult.routes.length === 1) {
+                    // Se só tem uma alternativa, usa ela
+                    fastestRouteResult = {
+                        routes: [altResult.routes[0]]
+                    };
+                    processResults(fastestRouteResult, 'Mais Rápida');
+                }
+            } catch (e) {
+                console.warn('Erro ao calcular rota mais rápida:', e);
+            }
+
+            // 4) ROTA MAIS CURTA: Tenta waypoints intermediários que podem encurtar a distância
+            try {
+                if (standardResult && standardResult.routes && standardResult.routes[0]) {
+                    const firstRoute = standardResult.routes[0];
+                    const path = firstRoute.overview_path || [];
+                    const standardPathStr = JSON.stringify(path);
+                    
+                    if (path.length > 10) {
+                        // Tenta diferentes pontos intermediários para encontrar a rota mais curta
+                        const midPoints = [
+                            [0.2, 0.8],
+                            [0.3, 0.7],
+                            [0.25, 0.75],
+                            [0.15, 0.85],
+                            [0.1, 0.9]
+                        ];
+                        
+                        for (const [ratio1, ratio2] of midPoints) {
+                            const mid1 = path[Math.floor(path.length * ratio1)];
+                            const mid2 = path[Math.floor(path.length * ratio2)];
+                            
+                            if (mid1 && mid2) {
+                                const route = await routePromise(origin, destination, {
+                                    waypoints: [
+                                        { location: { lat: mid1.lat, lng: mid1.lng }, stopover: false },
+                                        { location: { lat: mid2.lat, lng: mid2.lng }, stopover: false }
+                                    ],
+                                    alternatives: false
+                                });
+                                if (route && route.routes && route.routes.length > 0) {
+                                    const routePath = route.routes[0].overview_path || [];
+                                    const routePathStr = JSON.stringify(routePath);
+                                    
+                                    // Só considera se o caminho for diferente da rota padrão
+                                    if (routePathStr !== standardPathStr) {
+                                        const leg = route.routes[0].legs && route.routes[0].legs[0];
+                                        const dist = leg?.distance?.value ?? Infinity;
+                                        
+                                        // Se ainda não temos uma rota curta ou esta é mais curta, usa ela
+                                        if (!shortestRouteResult) {
+                                            shortestRouteResult = route;
+                                        } else {
+                                            const currentLeg = shortestRouteResult.routes[0].legs && shortestRouteResult.routes[0].legs[0];
+                                            const currentDist = currentLeg?.distance?.value ?? Infinity;
+                                            if (dist < currentDist) {
+                                                shortestRouteResult = route;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        
+                        if (shortestRouteResult) {
+                            processResults(shortestRouteResult, 'Mais Curta');
+                            console.log('[ROTA] Rota mais curta calculada');
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn('Erro ao calcular rota mais curta:', e);
+            }
+
+            // Se não conseguimos calcular as 3 rotas específicas, usa a rota padrão como fallback
+            if (!safestRouteResult && !fastestRouteResult && !shortestRouteResult) {
+                processResults(standardResult, 'Padrão');
+            } else {
+                // Adiciona a rota padrão apenas se não tivermos as 3 específicas
+                if (!safestRouteResult) processResults(standardResult, 'Mais Segura');
+                if (!fastestRouteResult) processResults(standardResult, 'Mais Rápida');
+                if (!shortestRouteResult) processResults(standardResult, 'Mais Curta');
+            }
+
+            setLoading(false);
+
+            if (allRoutes.size === 0) {
+                // Mostra mensagem mais amigável
+                const errorMsg = 'Não foi possível encontrar rotas entre os endereços informados. Verifique se os endereços estão corretos e tente novamente.';
+                alert(errorMsg);
+                console.warn('Nenhuma rota encontrada. Origem:', origin, 'Destino:', destination);
+                return;
+            }
+
+            const finalRoutes = Array.from(allRoutes.values());
+            console.log(`[ROTA] Total de rotas calculadas: ${finalRoutes.length}`);
+            finalRoutes.forEach((r, idx) => {
+                console.log(`[ROTA ${idx}] Label: ${r.routeLabel}, Path length: ${(r.overview_path || []).length}`);
+            });
+            
+            analyzedRoutesData = analyzeRoutesRisk(finalRoutes.slice(0, 10));
+
+            // Seleciona três rotas vitrine: mais segura, mais rápida e mais curta
+            window.showcasedRoutesData = pickShowcaseRoutes(analyzedRoutesData);
+            console.log(`[ROTA] Rotas selecionadas para exibição: ${window.showcasedRoutesData.length}`);
+            
+            displayRouteOptions();
+            const routeTab = document.getElementById('routeTab');
+            if (routeTab) routeTab.click();
+        }
+
+        function computeSafeWaypointsFromResult(directionsResult) {
+            if (!directionsResult || !directionsResult.routes || directionsResult.routes.length === 0) return null;
+            const route = directionsResult.routes[0];
+            let path = route.overview_path || [];
+            if (!path || path.length < 2 || crimeData.length === 0) return null;
+
+            // Pontos em 20%, 40%, 60% e 80% do trajeto para ampliar opções de desvio
+            const idx20 = Math.floor(path.length * 0.20);
+            const idx40 = Math.floor(path.length * 0.40);
+            const idx60 = Math.floor(path.length * 0.60);
+            const idx80 = Math.floor(path.length * 0.80);
+            const pivots = [path[idx20], path[idx40], path[idx60], path[idx80]].filter(Boolean);
+
+            const latMeters = 111320; // m por grau lat
+            const safePoints = [];
+            for (const pivot of pivots) {
+                // Extrai lat/lng do pivot (pode ser objeto com .lat/.lng ou função)
+                const pivotLat = typeof pivot.lat === 'function' ? pivot.lat() : pivot.lat;
+                const pivotLng = typeof pivot.lng === 'function' ? pivot.lng() : pivot.lng;
+                
+                // Coleta crimes próximos ao pivot (raio ~400 m)
+                const nearby = [];
+                for (const c of crimeData) {
+                    const d = haversineDistance({ lat: pivotLat, lng: pivotLng }, c);
+                    if (d <= 0.4) nearby.push({ c, d });
+                }
+                if (nearby.length === 0) continue;
+
+                // Usa o centróide dos crimes próximos (pior aglomeração)
+                let sumLat = 0, sumLng = 0;
+                nearby.forEach(n => { sumLat += n.c.lat; sumLng += n.c.lng; });
+                const centroid = { lat: sumLat / nearby.length, lng: sumLng / nearby.length };
+
+                // Vetor de afastamento: do centróide para o pivot
+                const awayVec = { lat: pivotLat - centroid.lat, lng: pivotLng - centroid.lng };
+                const len = Math.sqrt(awayVec.lat * awayVec.lat + awayVec.lng * awayVec.lng) || 1e-9;
+                const unit = { lat: awayVec.lat / len, lng: awayVec.lng / len };
+                const lngMeters = 111320 * Math.cos(pivotLat * Math.PI / 180);
+
+                // Offset proporcional à densidade de crimes próximos, mais agressivo (700–1500 m)
+                const densityFactor = Math.min(nearby.length / 10, 2); // até 2x
+                const baseOffset = 800 + (200 * densityFactor);
+                const offsetM1 = Math.min(Math.max(baseOffset, 700), 1500);
+                const offsetM2 = Math.min(offsetM1 + 300, 1800); // ponto ainda mais longe
+
+                const p1 = {
+                    lat: pivotLat + (unit.lat * (offsetM1 / latMeters)),
+                    lng: pivotLng + (unit.lng * (offsetM1 / lngMeters))
+                };
+                const p2 = {
+                    lat: pivotLat + (unit.lat * (offsetM2 / latMeters)),
+                    lng: pivotLng + (unit.lng * (offsetM2 / lngMeters))
+                };
+                safePoints.push(p1, p2);
+            }
+            // Retorna até três waypoints para desvio mais forte
+            return safePoints.slice(0, 3);
+        }
+
+        function generateSafetyCombos(directionsResult) {
+            // Gera combinações de 1–3 waypoints com offsets grandes para maximizar desvio
+            try {
+                const route = directionsResult?.routes?.[0];
+                let path = route?.overview_path || [];
+                if (!path || path.length < 2 || crimeData.length === 0) return [];
+                const idxs = [0.15, 0.30, 0.45, 0.60, 0.75].map(p => Math.floor(path.length * p));
+                const pivots = idxs.map(i => path[i]).filter(Boolean);
+                const latMeters = 111320;
+                const candidates = [];
+                for (const pivot of pivots) {
+                    // Extrai lat/lng do pivot
+                    const pivotLat = typeof pivot.lat === 'function' ? pivot.lat() : pivot.lat;
+                    const pivotLng = typeof pivot.lng === 'function' ? pivot.lng() : pivot.lng;
+                    
+                    // centróide local (raio ~600 m)
+                    const nearby = [];
+                    for (const c of crimeData) {
+                        const d = haversineDistance({ lat: pivotLat, lng: pivotLng }, c);
+                        if (d <= 0.6) nearby.push(c);
+                    }
+                    if (nearby.length === 0) continue;
+                    let sumLat = 0, sumLng = 0;
+                    nearby.forEach(n => { sumLat += n.lat; sumLng += n.lng; });
+                    const centroid = { lat: sumLat / nearby.length, lng: sumLng / nearby.length };
+                    const awayVec = { lat: pivotLat - centroid.lat, lng: pivotLng - centroid.lng };
+                    const len = Math.sqrt(awayVec.lat * awayVec.lat + awayVec.lng * awayVec.lng) || 1e-9;
+                    const unit = { lat: awayVec.lat / len, lng: awayVec.lng / len };
+                    const lngMeters = 111320 * Math.cos(pivotLat * Math.PI / 180);
+                    // offsets maiores
+                    const offsets = [1200, 1600, 2000];
+                    offsets.forEach(off => {
+                        candidates.push({
+                            lat: pivotLat + (unit.lat * (off / latMeters)),
+                            lng: pivotLng + (unit.lng * (off / lngMeters))
+                        });
+                    })
+                }
+                const combos = [];
+                // monta combinações de 1, 2 e 3 pontos (limita para não explodir)
+                for (let i = 0; i < Math.min(4, candidates.length); i++) {
+                    combos.push([candidates[i]]);
+                    for (let j = i + 1; j < Math.min(5, candidates.length); j++) {
+                        combos.push([candidates[i], candidates[j]]);
+                        for (let k = j + 1; k < Math.min(6, candidates.length); k++) {
+                            combos.push([candidates[i], candidates[j], candidates[k]]);
+                        }
+                    }
+                }
+                return combos;
+            } catch { return []; }
+        }
+
+        function computeCompositeScores(analyzed) {
+            // Usa a métrica de segurança mais robusta (riskComposite)
+            const metas = analyzed.map(d => {
+                const leg = d.route.legs && d.route.legs[0];
+                const durSec = leg?.duration?.value ?? 0;
+                const distKm = (leg?.distance?.value ?? 0) / 1000;
+                const safety = d.riskComposite ?? d.riskScore ?? 0;
+                return { safety, time: durSec, dist: distKm };
+            });
+            const minMax = (arr, key) => {
+                let mn = Infinity, mx = -Infinity;
+                arr.forEach(v => { mn = Math.min(mn, v[key]); mx = Math.max(mx, v[key]); });
+                if (!isFinite(mn) || !isFinite(mx)) return { mn: 0, mx: 0 };
+                return { mn, mx };
+            };
+            const r = minMax(metas, 'safety');
+            const t = minMax(metas, 'time');
+            const d = minMax(metas, 'dist');
+            const norm = (v, mm) => {
+                const span = (mm.mx - mm.mn);
+                if (!isFinite(span) || span <= 1e-9) return 0; // todos iguais
+                return (v - mm.mn) / span;
+            };
+            analyzed.forEach((entry, idx) => {
+                const m = metas[idx];
+                const safetyN = norm(m.safety, r);
+                const timeN = norm(m.time, t);
+                const distN = norm(m.dist, d);
+                // Pesos solicitados: Segurança=3, Tempo=1.5, Distância=1.5
+                entry.compositeScore = (3.0 * safetyN) + (1.5 * timeN) + (1.5 * distN);
+            });
+        }
+
+        function pickShowcaseRoutes(analyzed) {
+            if (!analyzed || analyzed.length === 0) return [];
+            const getLeg = (r) => r.route.legs && r.route.legs[0];
+            
+            // PRIMEIRO: Tenta encontrar rotas que foram marcadas com labels específicos
+            const safestByLabel = analyzed.find(r => r.route.routeLabel === 'Mais Segura');
+            const fastestByLabel = analyzed.find(r => r.route.routeLabel === 'Mais Rápida');
+            const shortestByLabel = analyzed.find(r => r.route.routeLabel === 'Mais Curta');
+            
+            console.log('[PICK] Rotas encontradas por label:', {
+                safest: !!safestByLabel,
+                fastest: !!fastestByLabel,
+                shortest: !!shortestByLabel
+            });
+            
+            // Se encontrou as 3 rotas marcadas, verifica se são diferentes antes de retornar
+            if (safestByLabel && fastestByLabel && shortestByLabel) {
+                const routesAreDifferent = (r1, r2) => {
+                    if (!r1 || !r2) return true;
+                    const path1 = r1.route.overview_path || [];
+                    const path2 = r2.route.overview_path || [];
+                    return JSON.stringify(path1) !== JSON.stringify(path2);
+                };
+                
+                // Se as 3 rotas são diferentes, retorna elas
+                if (routesAreDifferent(safestByLabel, fastestByLabel) &&
+                    routesAreDifferent(safestByLabel, shortestByLabel) &&
+                    routesAreDifferent(fastestByLabel, shortestByLabel)) {
+                    console.log('[PICK] Retornando 3 rotas marcadas (todas diferentes)');
+                    return [
+                        { ...safestByLabel, showcaseLabel: 'Mais Segura' },
+                        { ...fastestByLabel, showcaseLabel: 'Mais Rápida' },
+                        { ...shortestByLabel, showcaseLabel: 'Mais Curta' }
+                    ];
+                } else {
+                    console.log('[PICK] Rotas marcadas são iguais, usando lógica de seleção por métricas');
+                }
+            }
+            
+            // Função para comparar se duas rotas são realmente diferentes
+            const routesAreDifferent = (r1, r2) => {
+                if (!r1 || !r2) return true;
+                const path1 = r1.route.overview_path || [];
+                const path2 = r2.route.overview_path || [];
+                if (path1.length !== path2.length) return true;
+                
+                // Compara os primeiros e últimos pontos e alguns pontos intermediários
+                if (path1.length === 0 || path2.length === 0) return true;
+                
+                const comparePoint = (p1, p2) => {
+                    const lat1 = typeof p1.lat === 'function' ? p1.lat() : p1.lat;
+                    const lng1 = typeof p1.lng === 'function' ? p1.lng() : p1.lng;
+                    const lat2 = typeof p2.lat === 'function' ? p2.lat() : p2.lat;
+                    const lng2 = typeof p2.lng === 'function' ? p2.lng() : p2.lng;
+                    return Math.abs(lat1 - lat2) > 0.0001 || Math.abs(lng1 - lng2) > 0.0001;
+                };
+                
+                // Compara primeiro ponto
+                if (comparePoint(path1[0], path2[0])) return true;
+                // Compara último ponto
+                if (comparePoint(path1[path1.length - 1], path2[path2.length - 1])) return true;
+                // Compara alguns pontos intermediários
+                const midPoints = [0.25, 0.5, 0.75];
+                for (const ratio of midPoints) {
+                    const idx1 = Math.floor(path1.length * ratio);
+                    const idx2 = Math.floor(path2.length * ratio);
+                    if (comparePoint(path1[idx1], path2[idx2])) return true;
+                }
+                
+                return false;
+            };
+
+            // 1. ROTA MAIS SEGURA: Menor número de pontos próximos (passar longe dos pontos vermelhos)
+            const sortedBySafety = [...analyzed].sort((a, b) => {
+                // Prioriza menor número de pontos próximos (passar longe dos pontos vermelhos)
+                const pa = a.pointsNear200 ?? countPointsNearRoute(a.route, 0.2);
+                const pb = b.pointsNear200 ?? countPointsNearRoute(b.route, 0.2);
+                if (pa !== pb) return pa - pb; // Menos pontos próximos = melhor
+                
+                // Desempate por risco composto
+                if (a.riskComposite !== b.riskComposite) return a.riskComposite - b.riskComposite;
+                if (a.riskScore !== b.riskScore) return a.riskScore - b.riskScore;
+                return 0;
+            });
+            const safest = safestByLabel || sortedBySafety[0];
+
+            // 2. ROTA MAIS RÁPIDA: Menor tempo de duração
+            const sortedBySpeed = [...analyzed].sort((a, b) => {
+                const durA = getLeg(a)?.duration?.value ?? Infinity;
+                const durB = getLeg(b)?.duration?.value ?? Infinity;
+                return durA - durB;
+            });
+            const fastest = fastestByLabel || sortedBySpeed[0];
+
+            // 3. ROTA MAIS CURTA: Menor distância
+            const sortedByDistance = [...analyzed].sort((a, b) => {
+                const distA = getLeg(a)?.distance?.value ?? Infinity;
+                const distB = getLeg(b)?.distance?.value ?? Infinity;
+                return distA - distB;
+            });
+            const shortest = shortestByLabel || sortedByDistance[0];
+
+            const result = [];
+            
+            // Adiciona a rota mais segura
+            if (safest) {
+                result.push({ ...safest, showcaseLabel: 'Mais Segura' });
+            }
+            
+            // Adiciona a rota mais rápida (se for diferente da mais segura)
+            let fastestToAdd = fastest;
+            if (fastestToAdd && result.length > 0) {
+                // Se a mais rápida é igual à mais segura, pega a próxima mais rápida diferente
+                for (const route of sortedBySpeed) {
+                    if (routesAreDifferent(route, result[0])) {
+                        fastestToAdd = route;
+                        break;
+                    }
+                }
+            }
+            if (fastestToAdd && (result.length === 0 || routesAreDifferent(fastestToAdd, result[0]))) {
+                result.push({ ...fastestToAdd, showcaseLabel: 'Mais Rápida' });
+            }
+            
+            // Adiciona a rota mais curta (se for diferente das anteriores)
+            let shortestToAdd = shortest;
+            if (shortestToAdd && result.length > 0) {
+                // Se a mais curta é igual às anteriores, pega a próxima mais curta diferente
+                for (const route of sortedByDistance) {
+                    let isDifferent = true;
+                    for (const existing of result) {
+                        if (!routesAreDifferent(route, existing)) {
+                            isDifferent = false;
+                            break;
+                        }
+                    }
+                    if (isDifferent) {
+                        shortestToAdd = route;
+                        break;
+                    }
+                }
+            }
+            if (shortestToAdd) {
+                let isDifferent = true;
+                for (const existing of result) {
+                    if (!routesAreDifferent(shortestToAdd, existing)) {
+                        isDifferent = false;
+                        break;
+                    }
+                }
+                if (isDifferent) {
+                    result.push({ ...shortestToAdd, showcaseLabel: 'Mais Curta' });
+                }
+            }
+            
+            // Se ainda não temos 3 rotas diferentes, preenche com alternativas
+            if (result.length < 3) {
+                // Tenta adicionar da lista ordenada por segurança
+                for (const route of sortedBySafety) {
+                    if (result.length >= 3) break;
+                    let isDifferent = true;
+                    for (const existing of result) {
+                        if (!routesAreDifferent(route, existing)) {
+                            isDifferent = false;
+                            break;
+                        }
+                    }
+                    if (isDifferent) {
+                        result.push({ ...route, showcaseLabel: result.length === 1 ? 'Mais Rápida' : 'Mais Curta' });
+                    }
+                }
+                
+                // Se ainda não tem 3, tenta da lista por velocidade
+                if (result.length < 3) {
+                    for (const route of sortedBySpeed) {
+                        if (result.length >= 3) break;
+                        let isDifferent = true;
+                        for (const existing of result) {
+                            if (!routesAreDifferent(route, existing)) {
+                                isDifferent = false;
+                                break;
+                            }
+                        }
+                        if (isDifferent) {
+                            result.push({ ...route, showcaseLabel: result.length === 1 ? 'Mais Rápida' : 'Mais Curta' });
+                        }
+                    }
+                }
+                
+                // Se ainda não tem 3, tenta da lista por distância
+                if (result.length < 3) {
+                    for (const route of sortedByDistance) {
+                        if (result.length >= 3) break;
+                        let isDifferent = true;
+                        for (const existing of result) {
+                            if (!routesAreDifferent(route, existing)) {
+                                isDifferent = false;
+                                break;
+                            }
+                        }
+                        if (isDifferent) {
+                            result.push({ ...route, showcaseLabel: result.length === 1 ? 'Mais Rápida' : 'Mais Curta' });
+                        }
+                    }
+                }
+            }
+            
+            // Garante que sempre retorna 3 rotas (mesmo que algumas sejam similares)
+            while (result.length < 3 && analyzed.length > 0) {
+                for (const route of analyzed) {
+                    if (result.length >= 3) break;
+                    let isDifferent = true;
+                    for (const existing of result) {
+                        if (!routesAreDifferent(route, existing)) {
+                            isDifferent = false;
+                            break;
+                        }
+                    }
+                    if (isDifferent) {
+                        const labels = ['Mais Segura', 'Mais Rápida', 'Mais Curta'];
+                        result.push({ ...route, showcaseLabel: labels[result.length] || 'Alternativa' });
+                    }
+                }
+                // Se não conseguiu adicionar nenhuma diferente, para o loop
+                if (result.length < 3) {
+                    // Adiciona as melhores mesmo que sejam similares
+                    if (result.length === 0 && safest) {
+                        result.push({ ...safest, showcaseLabel: 'Mais Segura' });
+                    }
+                    if (result.length === 1 && fastest) {
+                        result.push({ ...fastest, showcaseLabel: 'Mais Rápida' });
+                    }
+                    if (result.length === 2 && shortest) {
+                        result.push({ ...shortest, showcaseLabel: 'Mais Curta' });
+                    }
+                    break;
+                }
+            }
+
+            // Retorna as 3 rotas na ordem: Segura, Rápida, Curta
+            return result.slice(0, 3);
+        }
+        
+        function analyzeRoutesRisk(routes) {
+            const PROXIMITY_KM = 0.12; // ~120m
+            return routes.map(route => {
+                let totalWeightedRisk = 0;
+                const leg = route.legs[0];
+                if (!leg || !leg.steps || leg.steps.length === 0) {
+                    return { route, riskScore: 0, riskLevel: getRiskLevelFromScore(0), pointsNear200: 0, pointsNear050: 0, riskComposite: 0 };
+                }
+
+                // Soma pesos por quão perto cada ocorrência passa do traçado
+                leg.steps.forEach(step => {
+                    const path = step.path || [];
+                    if (!path || path.length < 2) return;
+                    crimeData.forEach(crime => {
+                        let minKm = Infinity;
+                        for (let i = 0; i < path.length - 1; i++) {
+                            const a = path[i];
+                            const b = path[i + 1];
+                            // Extrai lat/lng (pode ser objeto ou função)
+                            const aLat = typeof a.lat === 'function' ? a.lat() : a.lat;
+                            const aLng = typeof a.lng === 'function' ? a.lng() : a.lng;
+                            const bLat = typeof b.lat === 'function' ? b.lat() : b.lat;
+                            const bLng = typeof b.lng === 'function' ? b.lng() : b.lng;
+                            const d = pointToSegmentDistanceKm({ lat: aLat, lng: aLng }, { lat: bLat, lng: bLng }, crime);
+                            if (d < minKm) minKm = d;
+                            if (minKm <= 0.02) break; // cedo se já muito próximo (~20m)
+                        }
+                        if (minKm < PROXIMITY_KM) {
+                            // peso decai linearmente com a distância
+                            const proximityWeight = 1 - (minKm / PROXIMITY_KM);
+                            totalWeightedRisk += crime.intensity * proximityWeight;
+                        }
+                    });
+                });
+
+                const routeKm = Math.max(1e-3, (leg.distance && leg.distance.value ? leg.distance.value / 1000 : 0));
+                const riskDensity = totalWeightedRisk / routeKm;
+                const near200 = countPointsNearRoute(route, 0.2);
+                const near050 = countPointsNearRoute(route, 0.05);
+                const near200PerKm = near200 / routeKm;
+                const near050PerKm = near050 / routeKm;
+                const riskComposite = (0.6 * riskDensity) + (0.3 * near200PerKm) + (0.1 * near050PerKm);
+                return { route, riskScore: riskDensity, riskLevel: getRiskLevelFromScore(riskDensity), pointsNear200: near200, pointsNear050: near050, riskComposite };
+            });
+        }
+        
+        const haversineDistance = (coords1, coords2) => {
+            const toRad = x => x * Math.PI / 180;
+            const R = 6371;
+            const lat1 = typeof coords1.lat === 'function' ? coords1.lat() : coords1.lat;
+            const lng1 = typeof coords1.lng === 'function' ? coords1.lng() : coords1.lng;
+            const lat2 = coords2.lat;
+            const lng2 = coords2.lng;
+            const dLat = toRad(lat2 - lat1);
+            const dLon = toRad(lng2 - lng1);
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.sin(dLon / 2) * Math.sin(dLon / 2) * Math.cos(toRad(lat1)) * Math.cos(toRad(lat2));
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c;
+        };
+
+        function pointToSegmentDistanceKm(a, b, p) {
+            // Projeção equiretangular (boa o suficiente para < 1-2 km)
+            const toRad = x => x * Math.PI / 180;
+            const R = 6371000; // m
+            const meanLat = toRad((a.lat + b.lat) / 2);
+            const ax = toRad(a.lng) * Math.cos(meanLat) * R;
+            const ay = toRad(a.lat) * R;
+            const bx = toRad(b.lng) * Math.cos(meanLat) * R;
+            const by = toRad(b.lat) * R;
+            const px = toRad(p.lng) * Math.cos(meanLat) * R;
+            const py = toRad(p.lat) * R;
+            const abx = bx - ax, aby = by - ay;
+            const apx = px - ax, apy = py - ay;
+            const abLen2 = abx * abx + aby * aby || 1;
+            let t = (apx * abx + apy * aby) / abLen2;
+            t = Math.max(0, Math.min(1, t));
+            const cx = ax + t * abx;
+            const cy = ay + t * aby;
+            const dx = px - cx, dy = py - cy;
+            const distM = Math.sqrt(dx * dx + dy * dy);
+            return distM / 1000; // km
+        }
+
+        function displayRouteOptions() {
+            document.getElementById('route-placeholder').classList.add('hidden');
+            document.getElementById('route-details').classList.remove('hidden');
+            const optionsDiv = document.getElementById('routeOptions');
+            optionsDiv.innerHTML = '';
+
+            // Usa as rotas vitrine (mais segura, mais rápida, mais curta)
+            const showcase = (window.showcasedRoutesData && window.showcasedRoutesData.length)
+              ? window.showcasedRoutesData
+              : analyzedRoutesData;
+            const sortedRoutes = showcase.map(data => data.route);
+            const directionsResultForRendering = { ...lastDirectionsResult, routes: sortedRoutes };
+
+
+            showcase.forEach((analyzedRoute, index) => {
+                const leg = analyzedRoute.route.legs[0];
+
+                const optionDiv = document.createElement('div');
+                optionDiv.className = 'route-option p-4 rounded-xl cursor-pointer transition-all duration-300';
+                optionDiv.dataset.routeIndex = index;
+                optionDiv.innerHTML = `
+                    <div class="flex justify-between items-start mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-base text-gray-800">Rota ${index + 1}</span>
+                            ${analyzedRoute.showcaseLabel ? `<span class=\"badge-label text-xs font-semibold bg-amber-100 px-2 py-1 rounded-full\" style=\"color:#0b0f19!important\">${analyzedRoute.showcaseLabel}</span>` : ''}
+                        </div>
+                        <span class="badge-risk text-xs font-bold px-3 py-1.5 rounded-full ${analyzedRoute.riskLevel.class}" style="color:#0b0f19!important">
+                            ${analyzedRoute.riskLevel.label}
+                        </span>
+                    </div>
+                    <div class="flex justify-between items-center text-sm text-gray-600">
+                        <div class="flex items-center gap-1">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                            </svg>
+                            <span class="font-medium">${leg.duration.text}</span>
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
+                            </svg>
+                            <span class="font-medium">${leg.distance.text}</span>
+                        </div>
+                    </div>
+                `;
+                optionsDiv.appendChild(optionDiv);
+            });
+
+            // Cria renderers iniciais (Leaflet polylines)
+            routeLayers.forEach(layer => map.removeLayer(layer));
+            routeLayers = [];
+            showcase.forEach((data, index) => {
+                const route = data.route;
+                const path = route.overview_path || [];
+                if (path.length > 0) {
+                    const latlngs = path.map(p => {
+                        const lat = typeof p.lat === 'function' ? p.lat() : p.lat;
+                        const lng = typeof p.lng === 'function' ? p.lng() : p.lng;
+                        return [lat, lng];
+                    });
+                    const polyline = L.polyline(latlngs, {
+                        color: '#a1a1aa',
+                        weight: 5,
+                        opacity: 0.6
+                    }).addTo(map);
+                    routeLayers.push(polyline);
+                }
+            });
+
+            document.querySelectorAll('.route-option').forEach(option => {
+                option.addEventListener('click', (e) => {
+                    const selectedIndex = parseInt(e.currentTarget.dataset.routeIndex);
+                    selectRoute(selectedIndex);
+                });
+            });
+
+            selectRoute(0);
+        }
+        
+        function selectRoute(selectedIndex) {
+            document.querySelectorAll('.route-option').forEach((option, index) => {
+                option.classList.toggle('selected', index === selectedIndex);
+            });
+
+            // Remove todas as rotas anteriores
+            routeLayers.forEach(layer => map.removeLayer(layer));
+            routeLayers = [];
+
+            if (!lastDirectionsResult) return;
+
+            const showcase = (window.showcasedRoutesData && window.showcasedRoutesData.length)
+              ? window.showcasedRoutesData
+              : analyzedRoutesData;
+
+            showcase.forEach((data, index) => {
+                const isSelected = index === selectedIndex;
+                const route = data.route;
+                let path = route.overview_path || [];
+                
+                if (path.length < 2) return;
+
+                if (!isSelected) {
+                    // Rotas não selecionadas: cor cinza
+                    const latlngs = path.map(p => {
+                        const lat = typeof p.lat === 'function' ? p.lat() : p.lat;
+                        const lng = typeof p.lng === 'function' ? p.lng() : p.lng;
+                        return [lat, lng];
+                    });
+                    const polyline = L.polyline(latlngs, {
+                        color: '#a1a1aa',
+                        weight: 5,
+                        opacity: 0.6
+                    }).addTo(map);
+                    routeLayers.push(polyline);
+                    return;
+                }
+
+                // Rota selecionada: segmentada por risco local
+                const baseColor = data.riskLevel.color;
+                const red = '#ef4444', yellow = '#eab308';
+                const redKm = 0.05;   // <=50m
+                const yellowKm = 0.15; // <=150m
+
+                // Agrupa pontos consecutivos com a mesma cor
+                let currentSegment = [];
+                let currentColor = baseColor;
+
+                for (let i = 0; i < path.length - 1; i++) {
+                    const a = path[i];
+                    const b = path[i + 1];
+                    
+                    // Extrai coordenadas
+                    const aLat = typeof a.lat === 'function' ? a.lat() : a.lat;
+                    const aLng = typeof a.lng === 'function' ? a.lng() : a.lng;
+                    const bLat = typeof b.lat === 'function' ? b.lat() : b.lat;
+                    const bLng = typeof b.lng === 'function' ? b.lng() : b.lng;
+                    
+                    // Calcula risco para este segmento
+                    let minKm = Infinity;
+                    for (const crime of crimeData) {
+                        const d = pointToSegmentDistanceKm({ lat: aLat, lng: aLng }, { lat: bLat, lng: bLng }, crime);
+                        if (d < minKm) minKm = d;
+                        if (minKm <= 0.02) break;
+                    }
+                    const segmentColor = (minKm <= redKm) ? red : (minKm <= yellowKm ? yellow : baseColor);
+                    
+                    // Se a cor mudou, desenha o segmento anterior e inicia novo
+                    if (segmentColor !== currentColor && currentSegment.length > 0) {
+                        const polyline = L.polyline(currentSegment, {
+                            color: currentColor,
+                            weight: 8,
+                            opacity: 1.0
+                        }).addTo(map);
+                        routeLayers.push(polyline);
+                        currentSegment = [[aLat, aLng]];
+                        currentColor = segmentColor;
+                    } else {
+                        if (currentSegment.length === 0) {
+                            currentSegment.push([aLat, aLng]);
+                        }
+                    }
+                    currentSegment.push([bLat, bLng]);
+                    currentColor = segmentColor;
+                }
+                
+                // Desenha o último segmento
+                if (currentSegment.length > 1) {
+                    const polyline = L.polyline(currentSegment, {
+                        color: currentColor,
+                        weight: 8,
+                        opacity: 1.0
+                    }).addTo(map);
+                    routeLayers.push(polyline);
+                }
+            });
+
+            const selectedAnalyzedRoute = analyzedRoutesData[selectedIndex];
+            if (selectedAnalyzedRoute) {
+                currentSelectedRoute = selectedAnalyzedRoute.route || null;
+                updateRouteInstructions(selectedAnalyzedRoute.route);
+                generateAlerts(selectedAnalyzedRoute);
+                if (showGas) { loadGasStationsAlongRoute(selectedAnalyzedRoute.route); } else { clearGasMarkers(); }
+                if (showRestaurants) { loadRestaurantsAlongRoute(selectedAnalyzedRoute.route); } else { clearRestaurantMarkers(); }
+            }
+        }
+
+        function updateRouteInstructions(route) {
+            const leg = route.legs[0];
+            const stepsDiv = document.getElementById('routeSteps');
+            stepsDiv.innerHTML = '';
+            if (!leg || !leg.steps || leg.steps.length === 0) {
+                stepsDiv.innerHTML = '<p class="text-sm text-gray-500">Instruções não disponíveis.</p>';
+                return;
+            }
+            leg.steps.forEach((step, index) => {
+                const stepDiv = document.createElement('div');
+                stepDiv.className = 'route-step bg-white border border-gray-200 rounded-lg p-3 transition-all duration-200 hover:shadow-md';
+                stepDiv.innerHTML = `
+                    <div class="flex items-start gap-3">
+                        <div class="w-6 h-6 bg-primary-100 text-primary-600 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">
+                            ${index + 1}
+                        </div>
+                        <div class="flex-1">
+                            <p class="text-sm text-gray-800 leading-relaxed">${step.instructions}</p>
+                            <p class="text-xs text-gray-500 font-medium mt-2 flex items-center gap-1">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
+                                </svg>
+                                ${step.distance.text}
+                            </p>
+                        </div>
+                    </div>
+                `;
+                stepsDiv.appendChild(stepDiv);
+            });
+        }
+
+        function generateAlerts(analyzedRoute) {
+            const alertsList = document.getElementById('alertsList');
+            alertsList.innerHTML = '';
+            const alertBadge = document.getElementById('alertCountBadge');
+            
+            // Limiar por contagem de pontos próximos em toda a rota
+            const pointsNear = countPointsNearRoute(analyzedRoute.route, 0.2); // 200m
+            const isDanger = pointsNear >= 10 || analyzedRoute.riskLevel.intensity >= 3;
+            if (isDanger) {
+                alertBadge.textContent = '1';
+                alertBadge.classList.remove('hidden');
+
+                const alertDiv = document.createElement('div');
+                alertDiv.className = `modern-card p-6 border-l-4 ${analyzedRoute.riskLevel.intensity === 4 ? 'bg-gradient-to-r from-red-50 to-red-25 border-red-500' : 'bg-gradient-to-r from-amber-50 to-amber-25 border-amber-500'}`;
+                alertDiv.innerHTML = `
+                    <div class="flex items-start gap-4">
+                        <div class="w-10 h-10 ${analyzedRoute.riskLevel.intensity === 4 ? 'bg-red-100 text-red-600' : 'bg-amber-100 text-amber-600'} rounded-full flex items-center justify-center flex-shrink-0">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h4 class="font-bold text-lg ${analyzedRoute.riskLevel.intensity === 4 ? 'text-red-800' : 'text-amber-800'} mb-2">
+                                Atenção: Rota de Risco ${analyzedRoute.riskLevel.label}
+                            </h4>
+                            <p class="text-sm text-gray-700 leading-relaxed">
+                                A rota selecionada atravessa áreas com um número considerável de ocorrências (${pointsNear} ocorrências próximas). Redobre a atenção e considere horários alternativos.
+                            </p>
+                        </div>
+                    </div>
+                `;
+                alertsList.appendChild(alertDiv);
+            } else {
+                 alertBadge.classList.add('hidden');
+                 alertsList.innerHTML = `
+                    <div class="text-center p-12 text-gray-500">
+                        <div class="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <svg class="w-8 h-8 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                            </svg>
+                        </div>
+                        <p class="font-semibold text-lg">Rota Segura</p>
+                        <p class="text-sm mt-2">A rota selecionada é considerada de baixo risco.</p>
+                    </div>
+                `;
+            }
+        }
+
+        function countPointsNearRoute(route, proximityKm) {
+            const leg = route.legs && route.legs[0];
+            if (!leg || !leg.steps) return 0;
+            let count = 0;
+            for (const crime of crimeData) {
+                let near = false;
+                for (const step of leg.steps) {
+                    const path = step.path || [];
+                    for (let i = 0; i < path.length - 1; i++) {
+                        const a = path[i], b = path[i + 1];
+                        // Extrai coordenadas
+                        const aLat = typeof a.lat === 'function' ? a.lat() : a.lat;
+                        const aLng = typeof a.lng === 'function' ? a.lng() : a.lng;
+                        const bLat = typeof b.lat === 'function' ? b.lat() : b.lat;
+                        const bLng = typeof b.lng === 'function' ? b.lng() : b.lng;
+                        const d = pointToSegmentDistanceKm({ lat: aLat, lng: aLng }, { lat: bLat, lng: bLng }, crime);
+                        if (d <= proximityKm) { near = true; break; }
+                    }
+                    if (near) break;
+                }
+                if (near) count++;
+            }
+            return count;
+        }
+
+        function loadOpenStreetMap() {
+            console.log('[DEBUG] loadOpenStreetMap chamado');
+            
+            // Verifica se o elemento do mapa existe
+            const mapElement = document.getElementById('map');
+            if (!mapElement) {
+                console.error('[DEBUG] Elemento #map não encontrado no DOM');
+                return;
+            }
+
+            // Verifica se Leaflet está disponível
+            if (typeof L === 'undefined') {
+                console.error('[DEBUG] Leaflet não está disponível');
+                mapElement.innerHTML = '<div class="w-full h-full bg-gray-200 flex items-center justify-center text-center p-4"><p class="font-semibold text-red-600">Erro: Biblioteca Leaflet não carregou. Recarregue a página.</p></div>';
+                return;
+            }
+
+            console.log('[DEBUG] Chamando initMap()...');
+            // Aguarda um pouco para garantir que o DOM está totalmente renderizado
+            setTimeout(() => {
+                try {
+                    initMap();
+                    console.log('[DEBUG] initMap() executado com sucesso');
+                } catch (error) {
+                    console.error('[DEBUG] Erro ao inicializar mapa:', error);
+                    console.error('[DEBUG] Stack trace:', error.stack);
+                    const mapDiv = document.getElementById('map');
+                    if (mapDiv) {
+                        mapDiv.innerHTML = '<div class="w-full h-full bg-gray-200 flex items-center justify-center text-center p-4"><div><p class="font-semibold text-red-600 text-lg mb-2">Erro ao inicializar o mapa</p><p class="text-sm text-gray-700">' + (error.message || String(error)) + '</p><p class="text-xs text-gray-500 mt-2">Verifique o console (F12) para mais detalhes.</p></div></div>';
+                    }
+                }
+            }, 200);
+        }
+
+        // Alternância de tema
+        (function setupThemeToggle(){
+            const btn = document.getElementById('themeToggle');
+            const icon = document.getElementById('themeIcon');
+            const applyIcon = () => {
+                const isDark = document.documentElement.classList.contains('dark');
+                // Ícone do sol para modo escuro, lua para modo claro
+                if (isDark) {
+                    icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>';
+                } else {
+                    icon.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>';
+                }
+            };
+            btn.addEventListener('click', () => {
+                const isDark = document.documentElement.classList.toggle('dark');
+                try { localStorage.setItem('theme', isDark ? 'dark' : 'light'); } catch {}
+                applyIcon();
+                // Leaflet não precisa de atualização de estilo manual
+            });
+            applyIcon();
+        })();
+
+        // Toggle dos filtros flutuantes
+        (function setupFiltersToggle(){
+            const toggle = document.getElementById('filtersToggle');
+            const panel = document.getElementById('filtersPanel');
+            if (!toggle || !panel) return;
+            const hide = () => panel.classList.add('hidden');
+            const show = () => panel.classList.remove('hidden');
+            toggle.addEventListener('click', (e) => {
+                const isHidden = panel.classList.contains('hidden');
+                if (isHidden) show(); else hide();
+                // garante alinhamento à direita do botão
+                try { panel.style.transform = 'translateX(0)'; } catch {}
+            });
+            // clique fora fecha
+            document.addEventListener('click', (e) => {
+                const target = e.target;
+                if (!target) return;
+                if (panel.classList.contains('hidden')) return;
+                if (target.closest && (target.closest('#filtersPanel') || target.closest('#filtersToggle'))) return;
+                hide();
+            });
+        })();
+
+        // Logo volta para a primeira aba (Buscar)
+        (function setupLogoHome(){
+            const goHome = () => {
+                const searchTab = document.getElementById('searchTab');
+                if (searchTab) searchTab.click();
+                const sidebar = document.getElementById('sidebar');
+                const overlay = document.getElementById('mobile-overlay');
+                if (sidebar && sidebar.classList.contains('open')) {
+                    sidebar.classList.remove('open');
+                    overlay && overlay.classList.add('hidden');
+                }
+            };
+            const light = document.getElementById('logoLight');
+            const dark = document.getElementById('logoDark');
+            if (light) light.addEventListener('click', goHome);
+            if (dark) dark.addEventListener('click', goHome);
+        })();
+
+        // Colapso/expansão manual da sidebar
+        (function setupCollapseSidebar(){
+            const btn = document.getElementById('collapseSidebar');
+            const icon = document.getElementById('collapseIcon');
+            const sidebar = document.getElementById('sidebar');
+            if (!btn || !sidebar) return;
+            const setIcon = (collapsed) => {
+                // seta ícone para indicar expandir quando colapsado
+                icon.innerHTML = collapsed
+                  ? '<path d="M16 5l5 7-5 7" /><path d="M3 12h18" />'
+                  : '<path d="M8 5l-5 7 5 7" /><path d="M3 12h18" />';
+            };
+            // aplica estado inicial correto do ícone se já houver classe
+            setIcon(sidebar.classList.contains('collapsed'));
+            btn.addEventListener('click', () => {
+                const collapsed = sidebar.classList.toggle('collapsed');
+                setIcon(collapsed);
+                // reflow do mapa após animação
+                try { setTimeout(() => map.invalidateSize(), 350); } catch {}
+            });
+        })();
+
+        // Inicializa a aplicação quando tudo estiver pronto
+        function initializeApp() {
+            console.log('[DEBUG] initializeApp chamado');
+            console.log('[DEBUG] Estado do documento:', document.readyState);
+            console.log('[DEBUG] Leaflet disponível?', typeof L !== 'undefined');
+            
+            // Verifica se o elemento do mapa existe
+            const mapElement = document.getElementById('map');
+            if (!mapElement) {
+                console.warn('[DEBUG] Elemento #map não encontrado, tentando novamente...');
+                setTimeout(initializeApp, 500);
+                return;
+            }
+            console.log('[DEBUG] Elemento #map encontrado');
+
+            // Verifica se Leaflet está disponível
+            if (typeof L === 'undefined') {
+                console.warn('[DEBUG] Leaflet ainda não carregou, aguardando...');
+                setTimeout(initializeApp, 200);
+                return;
+            }
+            console.log('[DEBUG] Leaflet está disponível, inicializando mapa...');
+
+            // Tudo pronto, inicializa o mapa
+            loadOpenStreetMap();
+        }
+
+        // Aguarda o DOM e Leaflet estarem prontos
+        function startApp() {
+            console.log('[DEBUG] startApp chamado');
+            if (document.readyState === 'loading') {
+                console.log('[DEBUG] Aguardando DOMContentLoaded...');
+                document.addEventListener('DOMContentLoaded', function() {
+                    console.log('[DEBUG] DOMContentLoaded disparado');
+                    setTimeout(initializeApp, 500);
+                });
+            } else {
+                console.log('[DEBUG] DOM já está carregado, inicializando...');
+                setTimeout(initializeApp, 500);
+            }
+        }
+
+        // Inicia a aplicação
+        console.log('[DEBUG] Script principal carregado');
+        startApp();
+    </script>
+</body>
+</html>
